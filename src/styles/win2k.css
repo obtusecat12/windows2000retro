@@ -53,9 +53,10 @@
   --w2k-light: #e8e6e1;
   --w2k-shadow: #808080;
   --w2k-dark-shadow: #404040;
-  --w2k-title-active-start: #0a246a;
-  --w2k-title-active-end: #a6caf0;
-  --w2k-title-active-text: #ffffff;
+  --w2k-title-active-start: #f6f3ea;
+  --w2k-title-active-mid: #63d2d6;
+  --w2k-title-active-end: #4b5f2b;
+  --w2k-title-active-text: #263317;
   --w2k-title-inactive-start: #808080;
   --w2k-title-inactive-end: #c0c0c0;
   --w2k-title-inactive-text: #d4d0c8;
@@ -180,7 +181,7 @@ body,
     border-bottom: 1px solid var(--w2k-highlight);
   }
 
-  /* Title Bar Gradient (Windows 2000 signature) */
+  /* Title Bar Gradient (Shallow-Mint-Sea 60/30/10 golden ratio palette, zero black) */
   .w2k-titlebar {
     height: 18px;
     padding: 2px 3px;
@@ -191,6 +192,8 @@ body,
     background: linear-gradient(
       90deg,
       var(--w2k-title-active-start) 0%,
+      var(--w2k-title-active-start) 30%,
+      var(--w2k-title-active-mid) 74%,
       var(--w2k-title-active-end) 100%
     );
     color: var(--w2k-title-active-text);
@@ -573,11 +576,11 @@ body,
     box-shadow: inset 1px 1px 0 var(--w2k-shadow);
   }
 
-  /* Authentic Windows 2000 Start Menu Left Vertical Sidebar (ntstrtbk.bmp, 21x233) */
+  /* Authentic TikiOS 2000 Professional Start Menu Left Vertical Sidebar (21x233, zero black) */
   .w2k-start-banner {
     width: 21px;
     min-height: 233px;
-    background-color: #000000;
+    background-color: #f6f3ea;
     background-image: url('/win2k-ui/start-banner.png');
     background-position: bottom left;
     background-repeat: no-repeat;

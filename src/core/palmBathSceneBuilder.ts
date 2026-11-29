@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import rainforestGlbUrl from '../assets/models/palm_bath_rainforest.glb?url';
 import {
   BATH_ROOM_DIMS,
   PalmBathAtmosphere,
@@ -400,29 +402,6 @@ function createContactAoTexture(): THREE.DataTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
-}
-
-/**
- * Source-Engine style 3D cross-plane (3 intersecting angled planes) rainforest fern & palm bush clump.
- */
-function buildCrossFernCluster(tex: THREE.Texture, width: number, height: number): THREE.Group {
-  const grp = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    alphaTest: 0.28,
-    side: THREE.DoubleSide,
-    roughness: 0.44,
-    metalness: 0.02,
-    envMapIntensity: 0.45,
-  });
-  const planeGeo = new THREE.PlaneGeometry(width, height, 3, 3);
-  for (let i = 0; i < 3; i++) {
-    const m = new THREE.Mesh(planeGeo, mat);
-    m.rotation.y = (i * Math.PI) / 3;
-    m.position.y = height * 0.5;
-    grp.add(m);
-  }
-  return grp;
 }
 
 /**
@@ -1770,79 +1749,264 @@ export function buildPalmBathScene(
     scene.add(baseBoard);
   }
 
-  // ==================== 2. MULTI-LAYERED DEEP EMERALD RAINFOREST OUTSIDE WINDOW ====================
-  // Strictly placed outside the outward-swinging louvered shutter sweep volume (hinge z = -1.865, leafW = 1.225 -> max sweep z = -3.15)!
+  // ==================== 2. BLENDER 4.2 BOTANICAL 3D RAINFOREST & CLOUD-FOREST VISTA ====================
+  // Strictly placed outside the outward-swinging louvered shutter sweep volume (hinge z = -1.865, max sweep z = -3.15)!
   const rainforestMats: THREE.ShaderMaterial[] = [];
   const winCy = (winMinY + winMaxY) * 0.5;
 
-  // Far misty emerald tropical canopy backdrop (z = -5.55)
-  const rfFarMat = createRainforestLayerMaterial(textures.rainforestFar, 0.008, true);
+  // Photorealistic misty tropical cloud-forest mountain canopy vista (z = -5.75)
+  const rfFarMat = createRainforestLayerMaterial(textures.rainforestFar, 0.005, true);
   rainforestMats.push(rfFarMat);
-  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 5.3, 8, 6), rfFarMat);
-  rfFar.position.set(0, winCy + 0.14, -5.55);
+  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 6.2, 8, 6), rfFarMat);
+  rfFar.position.set(0, winCy + 0.10, -5.75);
   scene.add(rfFar);
 
-  // Mid lush tropical palm fronds, giant leaves & hanging lianas (z = -4.35)
-  const rfMidMat = createRainforestLayerMaterial(textures.rainforestMid, 0.024, false);
-  rainforestMats.push(rfMidMat);
-  const rfMid = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.7, 10, 8), rfMidMat);
-  rfMid.position.set(0, winCy + 0.06, -4.35);
-  scene.add(rfMid);
-
-  // Near glistening dark-emerald fern & palm fronds framing the exterior sill (z = -3.42, clear of shutter sweep!)
-  const rfNearMat = createRainforestLayerMaterial(textures.rainforestNear, 0.032, false);
-  rainforestMats.push(rfNearMat);
-  const rfNear = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.85, 8, 6), rfNearMat);
-  rfNear.position.set(0, winCy + 0.02, -3.42);
-  scene.add(rfNear);
-
-  // Source-Engine 3D Cross-Plane Tropical Fern & Palm Clusters outside the shutter sweep volume,
-  // with real-time bounding-cylinder collision deflection driven by the shutter leaf OBBs in update()!
-  const crossFernPositions: Array<[number, number, number, number, number]> = [
-    [-1.12, winMinY - 0.12, -3.78, 1.48, 1.38],
-    [1.14, winMinY - 0.10, -3.82, 1.50, 1.40],
-    [-0.44, winMinY - 0.24, -4.08, 1.36, 1.24],
-    [0.48, winMinY - 0.22, -4.16, 1.40, 1.28],
-  ];
+  // Blender 4.2.23 LTS 3D Botanical Rainforest Diorama (curved ringed palm trunks, mossy banyan branch,
+  // aerial lianas, arched pinnate palm crowns, Alocasia elephant ears & Cyathea tree-fern rosettes,
+  // with Blender-baked overcast canopy GI & understory AO in COLOR_0!)
   const exteriorFernColliders: Array<{
     mesh: THREE.Group;
     baseX: number;
     baseZ: number;
     radius: number;
   }> = [];
-  for (const [fx, fy, fz, fw, fh] of crossFernPositions) {
-    const bush = buildCrossFernCluster(textures.rainforestSillVines, fw, fh);
-    bush.position.set(fx, fy, fz);
-    scene.add(bush);
-    exteriorFernColliders.push({
-      mesh: bush,
-      baseX: fx,
-      baseZ: fz,
-      radius: fw * 0.46,
+
+  const rainforest3DGroup = new THREE.Group();
+  scene.add(rainforest3DGroup);
+
+  const barkMat = new THREE.MeshStandardMaterial({
+    color: 0x383e26,
+    roughness: 0.88,
+    metalness: 0.0,
+    vertexColors: true,
+    envMapIntensity: 0.32,
+  });
+  const palmFrondMat = new THREE.MeshStandardMaterial({
+    map: textures.rainforestMid,
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+    roughness: 0.52,
+    metalness: 0.0,
+    vertexColors: true,
+    envMapIntensity: 0.42,
+  });
+  const understoryMat = new THREE.MeshStandardMaterial({
+    map: textures.rainforestNear,
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+    roughness: 0.48,
+    metalness: 0.0,
+    vertexColors: true,
+    envMapIntensity: 0.44,
+  });
+
+  const rfLoader = new GLTFLoader();
+  rfLoader.load(
+    rainforestGlbUrl,
+    (gltf) => {
+      const root = gltf.scene;
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const n = obj.name.toLowerCase();
+        if (n.includes('trunk')) {
+          obj.material = barkMat;
+        } else if (n.includes('palm')) {
+          obj.material = palmFrondMat;
+        } else {
+          obj.material = understoryMat;
+        }
+      });
+      rainforest3DGroup.add(root);
+      ensureLightmapUvChannel(root);
+    },
+    undefined,
+    (err) => {
+      console.warn('[PalmBath] Failed to load Blender botanical rainforest GLB:', err);
+    },
+  );
+
+  // Blender 3D rainforest vertices sit strictly at z <= -3.65 (outside shutter sweep z = -3.15);
+  // keep exteriorFernColliders ready for any future close-sill foliage colliders.
+
+  // Multi-depth GPU Procedural Tropical Rain Curtains + 3-Layer Drifting Blender Cycles Volumetric Valley Mist
+  // (Strictly outside the outward-swinging shutter collision arc: z <= -3.36!)
+  const exteriorRainMats: THREE.ShaderMaterial[] = [];
+  const exteriorRainMeshes: THREE.Mesh[] = [];
+  const rainLayerSpecs: Array<{
+    z: number;
+    w: number;
+    h: number;
+    cols: number;
+    speed: number;
+    slant: number;
+    opacity: number;
+    seed: number;
+  }> = [
+    { z: -3.36, w: 4.5, h: 2.9, cols: 44.0, speed: 3.15, slant: 0.14, opacity: 0.68, seed: 11.3 },
+    { z: -3.98, w: 5.8, h: 3.4, cols: 72.0, speed: 2.45, slant: 0.12, opacity: 0.52, seed: 37.7 },
+    { z: -4.72, w: 7.4, h: 4.2, cols: 104.0, speed: 1.85, slant: 0.10, opacity: 0.36, seed: 73.1 },
+  ];
+
+  for (const rl of rainLayerSpecs) {
+    const rMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: { value: 0 },
+        uIntensity: { value: 1.0 },
+        uCols: { value: rl.cols },
+        uSpeed: { value: rl.speed },
+        uSlant: { value: rl.slant },
+        uOpacity: { value: rl.opacity },
+        uSeed: { value: rl.seed },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uIntensity;
+        uniform float uCols;
+        uniform float uSpeed;
+        uniform float uSlant;
+        uniform float uOpacity;
+        uniform float uSeed;
+        varying vec2 vUv;
+
+        float hash11(float p) {
+          p = fract(p * 0.1031);
+          p *= p + 33.33;
+          p *= p + p;
+          return fract(p);
+        }
+
+        void main() {
+          // Wind-slanted raindrop coordinate space
+          vec2 uv = vUv;
+          uv.x += (1.0 - uv.y) * uSlant;
+
+          float colId = floor(uv.x * uCols);
+          float colX = fract(uv.x * uCols);
+          float rnd1 = hash11(colId + uSeed);
+          float rnd2 = hash11(colId * 1.73 + uSeed * 2.1);
+
+          // Staggered drop speed & vertical streak density per column
+          float dropSpeed = uSpeed * (0.78 + rnd1 * 0.44);
+          float yScroll = uv.y * (2.6 + rnd2 * 1.4) + uTime * dropSpeed + rnd1 * 17.0;
+          float cellId = floor(yScroll);
+          float cellY = fract(yScroll);
+          float cellRnd = hash11(colId * 19.3 + cellId * 7.1 + uSeed);
+
+          // ~50% of cells carry an active raindrop for natural organic spacing
+          float dropOn = step(0.50, cellRnd);
+
+          // Soft tapered horizontal core + motion-blurred vertical droplet tail
+          float centerX = 0.25 + 0.50 * hash11(colId * 5.7 + cellId * 11.3);
+          float dx = abs(colX - centerX) * 9.5;
+          float coreX = exp(-dx * dx);
+
+          // Bright droplet head near bottom of cell (cellY ~ 0.15), wispy fading tail upward
+          float head = smoothstep(0.04, 0.16, cellY) * smoothstep(0.84, 0.14, cellY);
+          float sparkle = exp(-pow((cellY - 0.15) * 16.0, 2.0)) * 0.80;
+          float streak = dropOn * coreX * (head * 0.78 + sparkle);
+
+          // Soft atmospheric vertical/edge vignette so rain curtain blends naturally
+          float edgeFade = smoothstep(0.0, 0.10, vUv.x) * smoothstep(1.0, 0.90, vUv.x)
+                         * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.90, vUv.y);
+          float alpha = streak * uOpacity * uIntensity * edgeFade;
+          if (alpha < 0.004) discard;
+
+          // Silver-emerald rainforest backlit raindrop tint
+          vec3 col = mix(vec3(0.74, 0.90, 0.88), vec3(0.96, 1.0, 0.99), sparkle);
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
     });
+    const rMesh = new THREE.Mesh(new THREE.PlaneGeometry(rl.w, rl.h), rMat);
+    rMesh.position.set(0, winCy + 0.04, rl.z);
+    rMesh.renderOrder = 3;
+    scene.add(rMesh);
+    exteriorRainMats.push(rMat);
+    exteriorRainMeshes.push(rMesh);
   }
 
-  // Delicate drifting tropical rainfall streaks outside the open shutter swing envelope (z in [-3.38, -4.68])
-  const rainCount = 90;
-  const rainPos = new Float32Array(rainCount * 6);
-  const rainSeeds: Array<{ x: number; y: number; z: number; speed: number; len: number }> = [];
-  for (let i = 0; i < rainCount; i++) {
-    const x = -2.1 + ((i * 73) % 100) / 100 * 4.2;
-    const y = 0.7 + ((i * 41) % 100) / 100 * 2.5;
-    const z = -3.38 - ((i * 29) % 100) / 100 * 1.30;
-    const speed = 2.6 + ((i * 19) % 100) / 100 * 1.4;
-    const len = 0.14 + ((i * 13) % 100) / 100 * 0.12;
-    rainSeeds.push({ x, y, z, speed, len });
+  // 3-Layer Drifting Blender Cycles 3D Principled Volume Rainforest Valley Mist (z = -3.48, -4.22, -5.08)
+  const exteriorMistMats: THREE.ShaderMaterial[] = [];
+  const mistLayerSpecs: Array<{
+    z: number;
+    y: number;
+    w: number;
+    h: number;
+    driftA: number;
+    driftB: number;
+    opacity: number;
+  }> = [
+    { z: -3.48, y: winMinY + 0.56, w: 5.2, h: 2.25, driftA: 0.018, driftB: -0.011, opacity: 0.18 },
+    { z: -4.22, y: winMinY + 0.84, w: 6.8, h: 2.85, driftA: -0.014, driftB: 0.009, opacity: 0.24 },
+    { z: -5.08, y: winMinY + 1.08, w: 8.8, h: 3.75, driftA: 0.009, driftB: -0.006, opacity: 0.28 },
+  ];
+  for (const ml of mistLayerSpecs) {
+    const mMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uMistMap: { value: textures.steamWispyAlt },
+        uTime: { value: 0 },
+        uSunBoost: { value: 0 },
+        uDriftA: { value: ml.driftA },
+        uDriftB: { value: ml.driftB },
+        uOpacity: { value: ml.opacity },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uMistMap;
+        uniform float uTime;
+        uniform float uSunBoost;
+        uniform float uDriftA;
+        uniform float uDriftB;
+        uniform float uOpacity;
+        varying vec2 vUv;
+
+        void main() {
+          vec2 uvA = vec2(fract(vUv.x * 1.15 + uTime * uDriftA), vUv.y);
+          vec2 uvB = vec2(fract(vUv.x * 1.65 + uTime * uDriftB + 0.37), clamp(vUv.y * 0.92 + 0.04, 0.0, 1.0));
+          vec4 sA = texture2D(uMistMap, uvA);
+          vec4 sB = texture2D(uMistMap, uvB);
+          float dA = max(sA.a, (sA.r + sA.g + sA.b) * 0.333);
+          float dB = max(sB.a, (sB.r + sB.g + sB.b) * 0.333);
+          float density = dA * 0.62 + dB * 0.48;
+
+          // Soft valley fog profile: thicker near lower canopy, wispy feathering at top & sides
+          float vertFade = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
+          float sideFade = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+          float rainBoost = mix(1.0, 0.42, uSunBoost);
+          float alpha = clamp(density * vertFade * sideFade * uOpacity * rainBoost, 0.0, 0.72);
+          if (alpha < 0.005) discard;
+
+          vec3 rainMistCol = vec3(0.68, 0.84, 0.81);
+          vec3 sunHazeCol = vec3(0.92, 0.95, 0.84);
+          vec3 col = mix(rainMistCol, sunHazeCol, uSunBoost);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    const mMesh = new THREE.Mesh(new THREE.PlaneGeometry(ml.w, ml.h), mMat);
+    mMesh.position.set(0, ml.y, ml.z);
+    mMesh.renderOrder = 2;
+    scene.add(mMesh);
+    exteriorMistMats.push(mMat);
   }
-  const rainGeo = new THREE.BufferGeometry();
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-  const rainMat = new THREE.LineBasicMaterial({
-    color: 0xc2d8d6,
-    transparent: true,
-    opacity: 0.28,
-  });
-  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
-  scene.add(rainLines);
 
   // ==================== 3. BACK WALL WOODEN LOUVERED SHUTTERS (INTERACTIVE) ====================
   const { group: shuttersGroup, rig: shutterRig } = buildBackLouveredShutters(louverWoodMat, brassMat);
@@ -2520,22 +2684,18 @@ export function buildPalmBathScene(
       rm.uniforms.uTime.value = elapsed;
       rm.uniforms.uSunBoost.value = sunBoostCurr;
     }
-    rainMat.opacity = (1 - sunBoostCurr) * 0.30;
-    rainLines.visible = rainMat.opacity > 0.03;
-    if (rainLines.visible) {
-      const arr = (rainGeo.attributes.position as THREE.BufferAttribute).array as Float32Array;
-      for (let i = 0; i < rainCount; i++) {
-        const s = rainSeeds[i];
-        const y = 3.1 - ((elapsed * s.speed + i * 0.37) % 2.55);
-        const x = s.x - (3.1 - y) * 0.08;
-        arr[i * 6] = x;
-        arr[i * 6 + 1] = y;
-        arr[i * 6 + 2] = s.z;
-        arr[i * 6 + 3] = x - 0.015;
-        arr[i * 6 + 4] = y - s.len;
-        arr[i * 6 + 5] = s.z;
+    const rainIntensity = Math.max(0, 1 - sunBoostCurr);
+    const rainVisible = rainIntensity > 0.02;
+    for (let i = 0; i < exteriorRainMats.length; i++) {
+      exteriorRainMeshes[i].visible = rainVisible;
+      if (rainVisible) {
+        exteriorRainMats[i].uniforms.uTime.value = elapsed;
+        exteriorRainMats[i].uniforms.uIntensity.value = rainIntensity;
       }
-      rainGeo.attributes.position.needsUpdate = true;
+    }
+    for (let i = 0; i < exteriorMistMats.length; i++) {
+      exteriorMistMats[i].uniforms.uTime.value = elapsed;
+      exteriorMistMats[i].uniforms.uSunBoost.value = sunBoostCurr;
     }
 
     // 7. Gentle yellow ducky bobbing + joyful click bounce & Monstera humid breeze sway!

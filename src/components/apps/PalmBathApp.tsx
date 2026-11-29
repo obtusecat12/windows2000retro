@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import {
   PALM_BATH_RADIOSITY_BOUNCES,
@@ -28,6 +29,7 @@ import {
 } from '../../core/palmBathTextures';
 import { RADIO_STATION_NAMES } from '../../core/palmBathSim';
 import { BathhouseAudioEngine } from '../../core/retroAmbienceAudio';
+import palmBathSplashImg from '../../assets/images/palm_bath/palm_bath_splash_shaped.png';
 import { Win2kIcon } from '../icons/Win2kIcons';
 import { PixelCheckmark, PixelRadioDot } from '../icons/Win2kPixelGlyphs';
 
@@ -35,6 +37,7 @@ interface PalmBathAppProps {
   systemVolume?: number;
   systemMuted?: boolean;
   onUpdateTitle?: (title: string) => void;
+  onSplashReady?: () => void;
   onClose: () => void;
 }
 
@@ -101,6 +104,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
   systemVolume = 75,
   systemMuted = false,
   onUpdateTitle,
+  onSplashReady,
   onClose,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -133,6 +137,12 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
     stageText: '正在初始化热带浴场渲染引擎...',
     error: null,
   });
+
+  useEffect(() => {
+    if (loading.ready) {
+      onSplashReady?.();
+    }
+  }, [loading.ready, onSplashReady]);
 
   const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
   const [showAboutModal, setShowAboutModal] = useState(false);
@@ -978,54 +988,83 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
             }`}
           />
 
-          {/* Genuine Windows 2000 Loading State Overlay — stays up until EVERY texture & lightmap is rendered */}
-          {!loading.ready && (
-            <div
-              data-testid="palm-bath-loader"
-              className="absolute inset-0 z-30 flex items-center justify-center bg-[#0C2218]"
-            >
-              <div className="win2k-window bg-[#D4D0C8] w-[316px] p-1 shadow-md">
-                <div className="win2k-titlebar-active h-[20px] px-2 flex items-center gap-1.5 text-white font-bold">
-                  <Win2kIcon kind="palm-bath" size={16} />
-                  <span>正在载入 棕榈浴场</span>
-                </div>
-                <div className="p-3 space-y-2.5 text-[#000000]">
-                  <div className="flex items-center gap-3">
-                    <Win2kIcon kind="palm-bath" size={32} />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-bold">棕榈浴场 3D 写实光能版</div>
-                      <div className="text-[#404040] truncate mt-0.5">{loading.stageText}</div>
+          {/* Authentic Year-2000 Frameless Shaped Splash Screen — portaled straight onto the desktop (ZERO outer window frame, ZERO titlebar, ZERO close button!) */}
+          {!loading.ready &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div
+                data-testid="palm-bath-loader"
+                className="fixed inset-0 z-[9400] flex items-center justify-center pointer-events-none select-none"
+              >
+                <div
+                  className="relative w-[min(86vw,580px)] aspect-[680/440] pointer-events-auto"
+                  style={{
+                    filter: 'drop-shadow(0 18px 34px rgba(4, 16, 12, 0.58))',
+                  }}
+                >
+                  {/* Full RGBA Shaped Key-Art Plate (protruding wet botanicals & fading emerald mist alpha edges) */}
+                  <img
+                    src={palmBathSplashImg}
+                    alt="棕榈浴场 Splash Screen"
+                    className="w-full h-full object-contain pointer-events-none"
+                    draggable={false}
+                  />
+
+                  {/* Restrained Title & Version directly on key-art */}
+                  <div
+                    className="absolute left-[13.5%] top-[15.5%] pointer-events-none"
+                    style={{ textShadow: '0 2px 10px rgba(4, 16, 12, 0.90)' }}
+                  >
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[22px] leading-none font-bold text-[#F6F3EA] tracking-[0.06em]">
+                        棕榈浴场
+                      </span>
+                      <span className="text-[11px] font-mono text-[#a8eee7]/90">v2.0</span>
                     </div>
                   </div>
 
-                  {/* Classic Win2K Sunken Segmented Progress Bar */}
-                  <div className="win2k-sunken bg-[#FFFFFF] h-[18px] p-[2px] flex items-center gap-[2px]">
-                    {Array.from({ length: totalBlocks }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className={`h-full flex-1 ${
-                          idx < filledBlocks ? 'bg-[#0A246A]' : 'bg-transparent'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] text-[#404040]">
-                    <span>
-                      材质 {PALM_BATH_TEXTURE_COUNT} 张 · {PALM_BATH_RADIOSITY_BOUNCES} 次漫反射烘焙
-                    </span>
-                    <span className="font-mono font-bold text-[#000000]">{loading.progressPct}%</span>
-                  </div>
-
-                  {loading.error && (
-                    <div className="win2k-sunken bg-[#FFF4F4] text-[#8B0000] p-1.5 text-[10px]">
-                      {loading.error}
+                  {/* Minimal Loading Status, Hairline Progress & Copyright in misty bottom edge */}
+                  <div
+                    className="absolute left-[14.5%] right-[14.5%] bottom-[14.5%] space-y-1.5 pointer-events-none"
+                    style={{ textShadow: '0 1px 4px rgba(3, 14, 10, 0.92)' }}
+                  >
+                    <div className="flex items-center justify-between text-[10px] text-[#e8faf6]/95">
+                      <span className="truncate pr-2">{loading.stageText}</span>
+                      <span className="font-mono text-[#F6F3EA] shrink-0">
+                        {loading.progressPct}%
+                      </span>
                     </div>
-                  )}
+
+                    <div className="h-[5px] w-full rounded-[2px] bg-[#061812]/55 border border-[#a8eee7]/30 p-[1px] flex items-center gap-[1.5px]">
+                      {Array.from({ length: totalBlocks }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="h-full flex-1 rounded-[1px] transition-opacity duration-150"
+                          style={{
+                            background:
+                              idx < filledBlocks
+                                ? 'linear-gradient(180deg, #F6F3EA 0%, #63D2D6 70%, #4B5F2B 100%)'
+                                : 'transparent',
+                            opacity: idx < filledBlocks ? 0.95 : 0,
+                          }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="text-[9px] text-[#cde9e2]/80">
+                      © 2000 TikiOS Interactive
+                    </div>
+
+                    {loading.error && (
+                      <div className="bg-[#3a0c0c]/85 border border-[#ff9a9a]/50 text-[#ffd6d6] px-2 py-1 text-[10px] rounded-[2px]">
+                        {loading.error}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              </div>,
+              document.body,
+            )}
         </div>
       </div>
 

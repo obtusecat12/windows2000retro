@@ -336,6 +336,7 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
 export default function App() {
   const [vfs, setVfs] = useState<Record<string, VfsNode>>(() => createInitialVfs());
   const [windows, setWindows] = useState<WindowState[]>([]);
+  const [palmBathReadyIds, setPalmBathReadyIds] = useState<Record<string, boolean>>({});
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
@@ -1296,6 +1297,9 @@ export default function App() {
             systemVolume={volume}
             systemMuted={muted}
             onUpdateTitle={(title) => updateWindowMeta(win.id, title)}
+            onSplashReady={() =>
+              setPalmBathReadyIds((prev) => (prev[win.id] ? prev : { ...prev, [win.id]: true }))
+            }
             onClose={() => closeWindow(win.id)}
           />
         );
@@ -1379,6 +1383,7 @@ export default function App() {
             key={win.id}
             win={win}
             isActive={win.id === activeWindowId}
+            isSplashHidden={win.appId === 'palm-bath' && !palmBathReadyIds[win.id]}
             onFocus={focusWindow}
             onClose={closeWindow}
             onMinimize={minimizeWindow}

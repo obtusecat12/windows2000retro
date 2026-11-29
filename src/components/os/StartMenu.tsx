@@ -75,10 +75,10 @@ export const StartMenu: React.FC<StartMenuProps> = ({ open, vfs, onClose, onLaun
       className="w2k-window-frame absolute bottom-[28px] left-0 z-[9500] flex p-[2px]"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Authentic Windows 2000 Professional vertical sidebar bitmap (ntstrtbk.bmp, 21x233) */}
+      {/* Authentic TikiOS 2000 Professional vertical sidebar bitmap (21x233, shallow-mint-sea dithered palette) */}
       <div
         className="w2k-start-banner"
-        aria-label="Windows 2000 Professional"
+        aria-label="TikiOS 2000 Professional"
       />
 
       {/* Main Start Menu Items */}

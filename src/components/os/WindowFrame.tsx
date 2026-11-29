@@ -5,6 +5,7 @@ import { Win2kIcon } from '../icons/Win2kIcons';
 interface WindowFrameProps {
   win: WindowState;
   isActive: boolean;
+  isSplashHidden?: boolean;
   onFocus: (id: string) => void;
   onClose: (id: string) => void;
   onMinimize: (id: string) => void;
@@ -17,6 +18,7 @@ interface WindowFrameProps {
 export const WindowFrame: React.FC<WindowFrameProps> = ({
   win,
   isActive,
+  isSplashHidden = false,
   onFocus,
   onClose,
   onMinimize,
@@ -99,21 +101,24 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     window.addEventListener('mouseup', onMouseUp);
   };
 
-  const frameStyle: React.CSSProperties = win.isMaximized
-    ? {
-        left: 0,
-        top: 0,
-        width: '100%',
-        height: 'calc(100% - 28px)',
-        zIndex: win.zIndex,
-      }
-    : {
-        left: win.x,
-        top: win.y,
-        width: win.width,
-        height: win.height,
-        zIndex: win.zIndex,
-      };
+  const frameStyle: React.CSSProperties = {
+    ...(win.isMaximized
+      ? {
+          left: 0,
+          top: 0,
+          width: '100%',
+          height: 'calc(100% - 28px)',
+          zIndex: win.zIndex,
+        }
+      : {
+          left: win.x,
+          top: win.y,
+          width: win.width,
+          height: win.height,
+          zIndex: win.zIndex,
+        }),
+    ...(isSplashHidden ? { visibility: 'hidden', pointerEvents: 'none' } : {}),
+  };
 
   return (
     <section
