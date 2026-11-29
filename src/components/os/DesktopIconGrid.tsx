@@ -169,6 +169,15 @@ export const DesktopIconGrid: React.FC<DesktopIconGridProps> = ({
       sortDate: '2000-05-06',
     },
     {
+      id: 'desk-tiki-cascade',
+      label: '提基石泉',
+      icon: 'tiki-cascade',
+      appId: 'tiki-cascade',
+      sortTypeRank: 2,
+      sortSize: 428,
+      sortDate: '2000-05-08',
+    },
+    {
       id: 'desk-imaging',
       label: '图像处理',
       icon: 'imaging',

@@ -1,0 +1,180 @@
+{
+  "virtualHeight": 224,
+  "layers": [
+    {
+      "file": "tc_layer0_sky.png",
+      "width": 520,
+      "height": 224,
+      "parallax": 0.1
+    },
+    {
+      "file": "tc_layer1_far_palms.png",
+      "width": 580,
+      "height": 224,
+      "parallax": 0.24
+    },
+    {
+      "file": "tc_layer2_pool1.png",
+      "width": 640,
+      "height": 224,
+      "parallax": 0.42,
+      "poolWater": {
+        "y0": 119,
+        "y1": 152
+      },
+      "shores": [
+        {
+          "x0": 0,
+          "x1": 381,
+          "y": 119
+        },
+        {
+          "x0": 385,
+          "x1": 639,
+          "y": 119
+        }
+      ]
+    },
+    {
+      "file": "tc_layer3_pool2_hero.png",
+      "width": 720,
+      "height": 224,
+      "parallax": 0.66,
+      "poolWater": {
+        "y0": 149,
+        "y1": 180
+      },
+      "shores": [
+        {
+          "x0": 65,
+          "x1": 199,
+          "y": 153
+        },
+        {
+          "x0": 249,
+          "x1": 482,
+          "y": 153
+        },
+        {
+          "x0": 513,
+          "x1": 667,
+          "y": 153
+        }
+      ]
+    },
+    {
+      "file": "tc_layer4_pool3.png",
+      "width": 800,
+      "height": 224,
+      "parallax": 0.9,
+      "poolWater": {
+        "y0": 177,
+        "y1": 206
+      },
+      "shores": [
+        {
+          "x0": 66,
+          "x1": 339,
+          "y": 182
+        },
+        {
+          "x0": 453,
+          "x1": 747,
+          "y": 182
+        }
+      ]
+    },
+    {
+      "file": "tc_layer5_pool4_front.png",
+      "width": 880,
+      "height": 224,
+      "parallax": 1.14,
+      "poolWater": {
+        "y0": 200,
+        "y1": 224
+      },
+      "shores": []
+    }
+  ],
+  "spouts": [
+    {
+      "id": "tier1_sun_mask",
+      "layerIndex": 2,
+      "x": 224.0,
+      "y": 99.0,
+      "splashY": 134,
+      "scale": 0.72,
+      "arcSpread": 0.0
+    },
+    {
+      "id": "tier1_obelisk",
+      "layerIndex": 2,
+      "x": 433.5,
+      "y": 92.0,
+      "splashY": 134,
+      "scale": 0.7,
+      "arcSpread": 0.0
+    },
+    {
+      "id": "hero_tilted_moai",
+      "layerIndex": 3,
+      "x": 320.8,
+      "y": 119.5,
+      "splashY": 167,
+      "scale": 1.05,
+      "arcSpread": -0.05
+    },
+    {
+      "id": "hero_tall_moai",
+      "layerIndex": 3,
+      "x": 390.9,
+      "y": 87.4,
+      "splashY": 170,
+      "scale": 1.25,
+      "arcSpread": 0.04
+    },
+    {
+      "id": "tier2_far_obelisk",
+      "layerIndex": 3,
+      "x": 132.7,
+      "y": 116.0,
+      "splashY": 167,
+      "scale": 0.92,
+      "arcSpread": 0.0
+    },
+    {
+      "id": "tier2_far_sun",
+      "layerIndex": 3,
+      "x": 587.5,
+      "y": 125.0,
+      "splashY": 167,
+      "scale": 0.94,
+      "arcSpread": 0.0
+    },
+    {
+      "id": "tier3_ku_warrior",
+      "layerIndex": 4,
+      "x": 257.2,
+      "y": 158.2,
+      "splashY": 198,
+      "scale": 1.24,
+      "arcSpread": 0.0
+    },
+    {
+      "id": "tier3_frog_spirit",
+      "layerIndex": 4,
+      "x": 545.2,
+      "y": 165.0,
+      "splashY": 198,
+      "scale": 1.18,
+      "arcSpread": 0.0
+    }
+  ],
+  "spillways": [
+    {
+      "x0": 546,
+      "x1": 606,
+      "cx": 576.0
+    }
+  ]
+}

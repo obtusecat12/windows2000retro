@@ -1011,27 +1011,17 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                     draggable={false}
                   />
 
-                  {/* Restrained Title & Version directly on key-art */}
-                  <div
-                    className="absolute left-[13.5%] top-[15.5%] pointer-events-none"
-                    style={{ textShadow: '0 2px 10px rgba(4, 16, 12, 0.90)' }}
-                  >
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-[22px] leading-none font-bold text-[#F6F3EA] tracking-[0.06em]">
-                        棕榈浴场
-                      </span>
-                      <span className="text-[11px] font-mono text-[#a8eee7]/90">v2.0</span>
-                    </div>
-                  </div>
-
                   {/* Minimal Loading Status, Hairline Progress & Copyright in misty bottom edge */}
                   <div
                     className="absolute left-[14.5%] right-[14.5%] bottom-[14.5%] space-y-1.5 pointer-events-none"
-                    style={{ textShadow: '0 1px 4px rgba(3, 14, 10, 0.92)' }}
+                    style={{
+                      fontFamily: "'Win2kTahoma', 'Microsoft Sans Serif', sans-serif",
+                      textShadow: '0 1px 4px rgba(3, 14, 10, 0.92)',
+                    }}
                   >
                     <div className="flex items-center justify-between text-[10px] text-[#e8faf6]/95">
                       <span className="truncate pr-2">{loading.stageText}</span>
-                      <span className="font-mono text-[#F6F3EA] shrink-0">
+                      <span className="text-[#F6F3EA] shrink-0 tracking-[0.04em]">
                         {loading.progressPct}%
                       </span>
                     </div>
@@ -1052,7 +1042,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                       ))}
                     </div>
 
-                    <div className="text-[9px] text-[#cde9e2]/80">
+                    <div className="text-[9px] text-[#cde9e2]/85 tracking-[0.03em]">
                       © 2000 TikiOS Interactive
                     </div>
 

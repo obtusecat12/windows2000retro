@@ -126,6 +126,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({ open, vfs, onClose, onLaun
                     {renderSubRow('Royal Hawaii', 'royal-hawaii', () => launch('royal-hawaii'))}
                     {renderSubRow('棕榈浴场', 'palm-bath', () => launch('palm-bath'))}
                     {renderSubRow('提基泳池', 'tiki-pool', () => launch('tiki-pool'))}
+                    {renderSubRow('提基石泉', 'tiki-cascade', () => launch('tiki-cascade'))}
                     <div className="w2k-menu-sep" />
                     {renderSubRow('系统工具 - 任务管理器', 'taskmgr', () => launch('taskmgr'))}
                   </div>
@@ -153,6 +154,7 @@ export const StartMenu: React.FC<StartMenuProps> = ({ open, vfs, onClose, onLaun
               {renderSubRow('Royal Hawaii', 'royal-hawaii', () => launch('royal-hawaii'))}
               {renderSubRow('棕榈浴场', 'palm-bath', () => launch('palm-bath'))}
               {renderSubRow('提基泳池', 'tiki-pool', () => launch('tiki-pool'))}
+              {renderSubRow('提基石泉', 'tiki-cascade', () => launch('tiki-cascade'))}
             </div>
           )}
         </div>

@@ -19,6 +19,7 @@ export type AppId =
   | 'royal-hawaii'
   | 'palm-bath'
   | 'tiki-pool'
+  | 'tiki-cascade'
   | 'imaging'
   | 'mplayer';
 
@@ -62,6 +63,7 @@ export type IconKind =
   | 'royal-hawaii'
   | 'palm-bath'
   | 'tiki-pool'
+  | 'tiki-cascade'
   | 'imaging'
   | 'image-file'
   | 'mplayer'

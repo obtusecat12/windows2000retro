@@ -60,6 +60,7 @@ import {
 import { RoyalHawaiiApp } from './components/apps/RoyalHawaiiApp';
 import { PalmBathApp } from './components/apps/PalmBathApp';
 import { TikiPoolApp } from './components/apps/TikiPoolApp';
+import { TikiCascadeApp } from './components/apps/TikiCascadeApp';
 import { ImagingApp } from './components/apps/ImagingApp';
 import { MediaPlayerApp } from './components/apps/MediaPlayerApp';
 import { CrtGlassOverlay, CrtOpticsSvgDefs } from './components/os/CrtOpticsOverlay';
@@ -305,6 +306,17 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
     height: 520,
     minWidth: 500,
     minHeight: 380,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+  },
+  'tiki-cascade': {
+    title: '提基石泉',
+    icon: 'tiki-cascade',
+    width: 688,
+    height: 468,
+    minWidth: 460,
+    minHeight: 340,
     resizable: true,
     maximizable: true,
     minimizable: true,
@@ -1309,6 +1321,13 @@ export default function App() {
             systemVolume={volume}
             systemMuted={muted}
             onUpdateTitle={(title) => updateWindowMeta(win.id, title)}
+            onClose={() => closeWindow(win.id)}
+          />
+        );
+      case 'tiki-cascade':
+        return (
+          <TikiCascadeApp
+            windowZIndex={win.zIndex}
             onClose={() => closeWindow(win.id)}
           />
         );
