@@ -141,12 +141,18 @@ export function createPalmBathPostPipeline(
   const rendererStr = String(gl.getParameter(gl.RENDERER) ?? '');
   const isSoftware = /swiftshader|llvmpipe|software/i.test(rendererStr);
 
-  const rt = new THREE.WebGLRenderTarget(Math.max(1, width * pr), Math.max(1, height * pr), {
-    type: canFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
-    samples: isSoftware ? 0 : Math.min(4, maxSamples),
-  });
+  const retroScale = 0.80;
+  const effPr = pr * retroScale;
+  const rt = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.round(width * effPr)),
+    Math.max(1, Math.round(height * effPr)),
+    {
+      type: canFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      samples: isSoftware ? 0 : Math.min(4, maxSamples),
+    },
+  );
   const composer = new EffectComposer(renderer, rt);
-  composer.setPixelRatio(pr);
+  composer.setPixelRatio(effPr);
   composer.setSize(width, height);
 
   const renderPass = new RenderPass(scene, camera);
@@ -160,30 +166,31 @@ export function createPalmBathPostPipeline(
 
   const optics = new ShaderPass(VintageSanctuaryOpticsShader);
   composer.addPass(optics);
-  optics.uniforms.uRes.value.set(width * pr, height * pr);
-  optics.uniforms.uSoft.value = 0.24;
-  optics.uniforms.uGrain.value = 0.018;
+  optics.uniforms.uRes.value.set(Math.max(1, width * effPr), Math.max(1, height * effPr));
+  optics.uniforms.uSoft.value = 0.44;
+  optics.uniforms.uGrain.value = 0.024;
 
   let sunCurr = 0;
 
   return {
     composer,
     resize(w, h, ratio) {
-      composer.setPixelRatio(ratio);
+      const nextEff = ratio * retroScale;
+      composer.setPixelRatio(nextEff);
       composer.setSize(w, h);
       bloom.setSize(w, h);
-      optics.uniforms.uRes.value.set(w * ratio, h * ratio);
+      optics.uniforms.uRes.value.set(Math.max(1, w * nextEff), Math.max(1, h * nextEff));
     },
     update({ time, atmosphere, shutterOpen, giInspect }) {
       sunCurr += ((atmosphere === 'sunny' ? 1 : 0) - sunCurr) * 0.08;
       optics.uniforms.uTime.value = time;
       optics.uniforms.uSun.value = sunCurr;
       optics.uniforms.uGrade.value = giInspect ? 0 : 1;
-      optics.uniforms.uSat.value = 0.90 + 0.06 * sunCurr;
-      optics.uniforms.uLift.value = 0.068 - 0.010 * sunCurr;
+      optics.uniforms.uSat.value = 0.88 + 0.06 * sunCurr;
+      optics.uniforms.uLift.value = 0.072 - 0.010 * sunCurr;
       bloom.enabled = !giInspect;
       bloom.strength = 0.15 + 0.09 * sunCurr + 0.03 * shutterOpen;
-      bloom.threshold = 1.05 - 0.08 * sunCurr;
+      bloom.threshold = 1.04 - 0.08 * sunCurr;
     },
     render() {
       composer.render();

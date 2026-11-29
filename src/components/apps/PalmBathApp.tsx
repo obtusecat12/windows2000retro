@@ -997,16 +997,17 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 className="fixed inset-0 z-[9400] flex items-center justify-center pointer-events-none select-none"
               >
                 <div
-                  className="relative w-[min(86vw,580px)] aspect-[680/440] pointer-events-auto"
+                  className="relative w-[min(92vw,560px)] aspect-[560/362] pointer-events-auto"
                   style={{
-                    filter: 'drop-shadow(0 18px 34px rgba(4, 16, 12, 0.58))',
+                    filter: 'drop-shadow(0 14px 26px rgba(4, 16, 12, 0.56))',
                   }}
                 >
-                  {/* Full RGBA Shaped Key-Art Plate (protruding wet botanicals & fading emerald mist alpha edges) */}
+                  {/* Full RGBA Shaped Key-Art Plate (crisp 1:1 Year-2000 256-color dithered display!) */}
                   <img
                     src={palmBathSplashImg}
                     alt="棕榈浴场 Splash Screen"
                     className="w-full h-full object-contain pointer-events-none"
+                    style={{ imageRendering: 'pixelated' }}
                     draggable={false}
                   />
 

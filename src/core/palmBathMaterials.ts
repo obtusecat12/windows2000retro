@@ -43,6 +43,7 @@ export type PalmBathPbrFamily =
   | 'soapDish'
   | 'handwashLabel'
   | 'bathoilLabel'
+  | 'rug'
   | 'soil';
 
 const FAMILY_MAPS: Record<PalmBathPbrFamily, { map: TexKey; normal?: TexKey; orm?: TexKey }> = {
@@ -71,6 +72,7 @@ const FAMILY_MAPS: Record<PalmBathPbrFamily, { map: TexKey; normal?: TexKey; orm
   soapDish: { map: 'soapDishAlbedo', normal: 'soapDishNormal', orm: 'soapDishOrm' },
   handwashLabel: { map: 'handwashLabelAlbedo', normal: 'handwashLabelNormal', orm: 'handwashLabelOrm' },
   bathoilLabel: { map: 'bathoilLabelAlbedo', normal: 'bathoilLabelNormal', orm: 'bathoilLabelOrm' },
+  rug: { map: 'rugAlbedo', normal: 'rugNormal', orm: 'rugOrm' },
   soil: { map: 'pottingSoilAlbedo', normal: 'pottingSoilNormal' },
 };
 

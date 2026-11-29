@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import rainforestGlbUrl from '../assets/models/palm_bath_rainforest.glb?url';
+import bathmatGlbUrl from '../assets/models/palm_bath_bathmat.glb?url';
+import planterGlbUrl from '../assets/models/palm_bath_planter.glb?url';
+import clutterGlbUrl from '../assets/models/palm_bath_clutter.glb?url';
 import {
   BATH_ROOM_DIMS,
   PalmBathAtmosphere,
@@ -888,43 +891,64 @@ function buildMonsteraPlant(
 ): { group: THREE.Group; foliageGroup: THREE.Group } {
   const group = new THREE.Group();
 
-  // Hand-thrown curved ceramic stoneware planter via LatheGeometry
-  const potProfile = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.165, 0.0),
-    new THREE.Vector2(0.195, 0.08),
-    new THREE.Vector2(0.245, 0.26),
-    new THREE.Vector2(0.252, 0.42),
-    new THREE.Vector2(0.236, 0.47),
-    new THREE.Vector2(0.262, 0.50),
-    new THREE.Vector2(0.245, 0.525),
-    new THREE.Vector2(0.215, 0.505),
-    new THREE.Vector2(0.205, 0.44),
-  ];
-  const potGeo = new THREE.LatheGeometry(potProfile, 32);
+  // Blender 4.2.23 LTS wheel-thrown handmade ceramic planter + 3D dripping glaze collar + saucer + bumpy soil & pebbles!
   const potMat = mats.pbr('planter', {
-    normalStrength: 0.8,
-    clearcoat: 0.36,
-    clearcoatRoughness: 0.26,
-    envMapIntensity: 0.75,
-    giStrength: 0.65,
+    normalStrength: 1.15,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.44,
+    envMapIntensity: 0.42,
+    giStrength: 0.62,
+    vertexColors: true,
   });
-  const pot = new THREE.Mesh(potGeo, potMat);
-  pot.castShadow = true;
-  pot.receiveShadow = true;
-  group.add(pot);
-
-  // Dark mossy potting soil disc with real normal map
+  const glazeDripMat = mats.pbr('shellSink', {
+    color: 0x9acbc0,
+    normalStrength: 0.65,
+    clearcoat: 0.44,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 0.66,
+    giStrength: 0.54,
+    vertexColors: true,
+  });
   const soilMat = mats.pbr('soil', {
-    roughness: 0.92,
+    roughness: 0.94,
     metalness: 0.0,
-    normalStrength: 1.1,
+    normalStrength: 1.25,
     giStrength: 0.55,
+    vertexColors: true,
   });
-  const soil = new THREE.Mesh(new THREE.CircleGeometry(0.21, 24), soilMat);
-  soil.rotation.x = -Math.PI / 2;
-  soil.position.y = 0.465;
-  group.add(soil);
+  const pebbleMat = mats.plain(
+    { color: 0x5c645e, roughness: 0.48, metalness: 0.02, envMapIntensity: 0.48, vertexColors: true },
+    0.52,
+  );
+
+  const planterLoader = new GLTFLoader();
+  planterLoader.load(
+    planterGlbUrl,
+    (gltf) => {
+      const root = gltf.scene;
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const n = obj.name.toLowerCase();
+        if (n.includes('glaze')) {
+          obj.material = glazeDripMat;
+        } else if (n.includes('soil')) {
+          obj.material = soilMat;
+        } else if (n.includes('pebble')) {
+          obj.material = pebbleMat;
+        } else {
+          obj.material = potMat;
+        }
+      });
+      group.add(root);
+      ensureLightmapUvChannel(root);
+    },
+    undefined,
+    (err) => {
+      console.warn('[PalmBath] Failed to load Blender ceramic planter GLB:', err);
+    },
+  );
 
   // 16 curved 3D fenestrated Monstera leaves arching gracefully out in all directions!
   const foliageGroup = new THREE.Group();
@@ -1396,89 +1420,204 @@ function buildSideViewVanitySink(
 function buildBackLouveredShutters(
   louverWoodMat: THREE.MeshStandardMaterial,
   brassMat: THREE.MeshStandardMaterial,
+  windowFogTex: THREE.Texture,
 ): { group: THREE.Group; rig: LouverShutterRig } {
   const group = new THREE.Group();
   const { backZ, winHalfW, winMinY, winMaxY } = BATH_ROOM_DIMS;
   const winW = winHalfW * 2;
   const winH = winMaxY - winMinY;
   const winCy = (winMinY + winMaxY) * 0.5;
-  const frameDepth = 0.22;
-  const frameThick = 0.095;
+  const frameDepth = 0.24;
+  const frameThick = 0.098;
 
-  // Deep architectural teak window jambs, header, and wet stone-capped sill
-  const topFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2, frameThick, frameDepth), louverWoodMat);
-  topFrame.position.set(0, winMaxY + frameThick * 0.5, backZ - frameDepth * 0.25);
+  // Deep architectural teak window jambs, stepped architrave casing, header, and wet sloped sill
+  const topFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.2, frameThick, frameDepth), louverWoodMat);
+  topFrame.position.set(0, winMaxY + frameThick * 0.5, backZ - frameDepth * 0.22);
+  topFrame.castShadow = true;
+  topFrame.receiveShadow = true;
   group.add(topFrame);
 
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.5, 0.075, frameDepth + 0.10), louverWoodMat);
-  sill.position.set(0, winMinY - 0.036, backZ - frameDepth * 0.15 + 0.04);
+  // Inner stepped crown bead trim along header
+  const headerTrim = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.5, 0.032, 0.048), louverWoodMat);
+  headerTrim.position.set(0, winMaxY + frameThick + 0.014, backZ + 0.036);
+  group.add(headerTrim);
+
+  // Projecting weathered sill with rounded front bullnose & water-drip apron underneath
+  const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.7, 0.068, frameDepth + 0.13), louverWoodMat);
+  sill.position.set(0, winMinY - 0.032, backZ - frameDepth * 0.12 + 0.048);
+  sill.castShadow = true;
   sill.receiveShadow = true;
   group.add(sill);
 
+  const sillApron = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.1, 0.046, 0.032), louverWoodMat);
+  sillApron.position.set(0, winMinY - 0.082, backZ + 0.024);
+  group.add(sillApron);
+
   for (const sx of [-1, 1]) {
     const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameThick, winH + frameThick, frameDepth), louverWoodMat);
-    jamb.position.set(sx * (winHalfW + frameThick * 0.5), winCy, backZ - frameDepth * 0.25);
+    jamb.position.set(sx * (winHalfW + frameThick * 0.5), winCy, backZ - frameDepth * 0.22);
+    jamb.receiveShadow = true;
     group.add(jamb);
+    // Stepped inner casing trim strip
+    const casing = new THREE.Mesh(new THREE.BoxGeometry(0.034, winH + frameThick * 1.4, 0.032), louverWoodMat);
+    casing.position.set(sx * (winHalfW + frameThick + 0.014), winCy, backZ + 0.032);
+    group.add(casing);
   }
+
+  // Translucent unevenly-fogged mirror-reflective window glass material (clear drip trails show crisp mirror reflection!)
+  const mirrorFogGlassMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uFogMap: { value: windowFogTex },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vNormalW = normalize(mat3(modelMatrix) * normal);
+        vViewDir = normalize(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uFogMap;
+      varying vec2 vUv;
+      varying vec3 vNormalW;
+      varying vec3 vViewDir;
+
+      void main() {
+        vec4 fogSample = texture2D(uFogMap, vUv);
+        float fogDensity = fogSample.a;
+
+        // Grazing Fresnel mirror reflection (stronger on oblique open shutter angle & clear drip trails!)
+        float ndotv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
+        float fresnel = pow(1.0 - ndotv, 2.35);
+        float clearGlass = 1.0 - fogDensity * 0.72;
+
+        // Reflected interior bathhouse ambiance: warm vanity sconce glow on right + emerald tub glow below + cool skylight above
+        vec3 reflCol = mix(vec3(0.24, 0.44, 0.40), vec3(0.76, 0.88, 0.86), vUv.y * 0.75 + 0.15);
+        float warmSconce = exp(-pow((vUv.x - 0.78) * 2.6, 2.0) - pow((vUv.y - 0.56) * 2.8, 2.0));
+        float tubEmerald = exp(-pow((vUv.y - 0.18) * 3.4, 2.0)) * 0.55;
+        reflCol += vec3(0.95, 0.76, 0.48) * warmSconce * 0.65;
+        reflCol += vec3(0.22, 0.72, 0.62) * tubEmerald;
+
+        // Uneven milky condensation mist tinted softly by rainforest light
+        vec3 fogCol = vec3(0.74, 0.85, 0.83);
+        float mirrorAmt = (0.14 + 0.58 * fresnel) * clearGlass;
+        float mistAmt = fogDensity * 0.34;
+        float alpha = clamp(mistAmt + mirrorAmt * 0.85, 0.06, 0.62);
+        vec3 finalCol = mix(reflCol, fogCol, clamp(mistAmt / max(0.01, mistAmt + mirrorAmt), 0.0, 1.0));
+        gl_FragColor = vec4(finalCol, alpha);
+      }
+    `,
+  });
 
   // Left & Right hinged wooden louvered shutter leaves
   const leafW = winHalfW - 0.015;
   const leafH = winH - 0.025;
-  const stileW = 0.068;
+  const stileW = 0.072;
   const slats: THREE.Mesh[] = [];
 
   const buildShutterLeaf = (side: -1 | 1): THREE.Group => {
-    // Pivot sits right on the inner window jamb edge so shutter swings naturally inward into the room!
     const pivot = new THREE.Group();
     pivot.position.set(side * (winHalfW - 0.008), winCy, backZ + 0.035);
 
     const leaf = new THREE.Group();
-    // Offset leaf inward from hinge toward window center
     leaf.position.set(-side * leafW * 0.5, 0, 0);
     pivot.add(leaf);
 
-    // Outer wooden stiles & rails
+    // Outer mortised wooden stiles & chamfered inner rabbet beads
     for (const sx of [-leafW * 0.5 + stileW * 0.5, leafW * 0.5 - stileW * 0.5]) {
-      const stile = new THREE.Mesh(new THREE.BoxGeometry(stileW, leafH, 0.042), louverWoodMat);
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(stileW, leafH, 0.048), louverWoodMat);
       stile.position.set(sx, 0, 0);
       stile.castShadow = true;
+      stile.receiveShadow = true;
       leaf.add(stile);
+      // Inner recessed molding bead strip
+      const bead = new THREE.Mesh(new THREE.BoxGeometry(0.014, leafH - 0.14, 0.054), louverWoodMat);
+      bead.position.set(sx + (sx < 0 ? stileW * 0.5 : -stileW * 0.5), 0, 0);
+      leaf.add(bead);
     }
-    for (const ry of [-leafH * 0.5 + 0.055, 0.0, leafH * 0.5 - 0.055]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(leafW - stileW * 1.4, 0.068, 0.042), louverWoodMat);
+    // Top, middle lock rail, and wider bottom kick-rail (authentic vintage carpentry proportions!)
+    const railSpecs: Array<[number, number]> = [
+      [leafH * 0.5 - 0.048, 0.072],
+      [0.0, 0.082],
+      [-leafH * 0.5 + 0.062, 0.098],
+    ];
+    for (const [ry, rh] of railSpecs) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(leafW - stileW * 1.35, rh, 0.048), louverWoodMat);
       rail.position.set(0, ry, 0);
+      rail.receiveShadow = true;
       leaf.add(rail);
     }
 
-    // 14 continuous elliptical airfoil 3D tilting louver slats (7 upper + 7 lower)!
+    // Translucent unevenly-fogged mirror-reflective glass pane inset into back sash rabbet of each shutter leaf!
+    const glassW = leafW - stileW * 1.85;
+    const glassH = leafH - 0.22;
+    const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(glassW, glassH), mirrorFogGlassMat);
+    glassPane.position.set(0, 0, -0.024);
+    glassPane.renderOrder = 4;
+    leaf.add(glassPane);
+
+    // 14 continuous elliptical airfoil 3D tilting louver slats + brass tilt-rod staples!
     const slatW = leafW - stileW * 1.95;
     const slatGeo = createAirfoilSlatGeometry(slatW);
+    const stapleGeo = new THREE.TorusGeometry(0.006, 0.0018, 6, 10);
     for (const section of [-1, 1]) {
       const secBase = section * (leafH * 0.24);
       for (let k = 0; k < 7; k++) {
         const sy = secBase + (k - 3) * 0.095;
         const slat = new THREE.Mesh(slatGeo, louverWoodMat);
-        slat.position.set(0, sy, 0);
+        slat.position.set(0, sy, 0.002);
         slat.rotation.x = 0.22;
-        slat.castShadow = false;
         leaf.add(slat);
         slats.push(slat);
+
+        // Tiny antique brass staple linking each slat to the central tilt control rod
+        const staple = new THREE.Mesh(stapleGeo, brassMat);
+        staple.position.set(0, sy, 0.025);
+        leaf.add(staple);
       }
     }
 
-    // Central wooden tilt control rod + antique brass shutter pull & hinges
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, leafH - 0.16, 8), louverWoodMat);
+    // Central wooden tilt control rod with turned finial ends
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, leafH - 0.20, 10), louverWoodMat);
     rod.position.set(0, 0, 0.032);
     leaf.add(rod);
 
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.017, 12, 10), brassMat);
-    knob.position.set(-side * (leafW * 0.5 - 0.045), -0.02, 0.036);
+    // Antique brass shutter pull ring & backplate + sliding barrel latch bolt on center meeting stile
+    const escutcheon = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.072, 0.008), brassMat);
+    escutcheon.position.set(-side * (leafW * 0.5 - 0.042), -0.015, 0.028);
+    leaf.add(escutcheon);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.015, 12, 10), brassMat);
+    knob.position.set(-side * (leafW * 0.5 - 0.042), -0.015, 0.042);
     leaf.add(knob);
+    if (side === -1) {
+      // Sliding brass barrel bolt lock mounted across center lock rail
+      const boltBar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.085, 8), brassMat);
+      boltBar.rotation.z = Math.PI / 2;
+      boltBar.position.set(leafW * 0.5 - 0.032, 0.032, 0.032);
+      leaf.add(boltBar);
+    }
 
-    for (const hy of [-leafH * 0.36, leafH * 0.36]) {
-      const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.075, 10), brassMat);
-      hinge.position.set(side * (leafW * 0.5 - 0.005), hy, 0.018);
-      leaf.add(hinge);
+    // 3 weathered antique brass butterfly hinge plates with visible knuckle barrels & screw heads
+    for (const hy of [-leafH * 0.37, 0.0, leafH * 0.37]) {
+      const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.076, 10), brassMat);
+      hingePin.position.set(side * (leafW * 0.5 - 0.004), hy, 0.022);
+      leaf.add(hingePin);
+      const hingeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.005), brassMat);
+      hingeLeaf.position.set(side * (leafW * 0.5 - 0.024), hy, 0.026);
+      leaf.add(hingeLeaf);
+      for (const sdy of [-0.020, 0.020]) {
+        const screw = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 6, 6), brassMat);
+        screw.position.set(side * (leafW * 0.5 - 0.028), hy + sdy, 0.029);
+        leaf.add(screw);
+      }
     }
 
     return pivot;
@@ -2009,7 +2148,11 @@ export function buildPalmBathScene(
   }
 
   // ==================== 3. BACK WALL WOODEN LOUVERED SHUTTERS (INTERACTIVE) ====================
-  const { group: shuttersGroup, rig: shutterRig } = buildBackLouveredShutters(louverWoodMat, brassMat);
+  const { group: shuttersGroup, rig: shutterRig } = buildBackLouveredShutters(
+    louverWoodMat,
+    brassMat,
+    textures.windowFog,
+  );
   scene.add(shuttersGroup);
 
   // Volumetric louvered light shafts streaming from the rainforest window across the steamy bathhouse!
@@ -2301,21 +2444,183 @@ export function buildPalmBathScene(
   );
   scene.add(vanityGroup);
 
-  // Wooden slatted spa bath mat beside the tub on wet dark slate floor
-  const matSlats = new THREE.Group();
-  const matWood = mats.pbr('caddy', {
-    normalStrength: 0.75,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.48,
-    giStrength: 0.58,
+  // ==================== 6B. BLENDER 4.2 SCULPTED WOVEN BATH RUG & LIVED-IN FLOOR CLUTTER ====================
+  const rugMat = mats.pbr('rug', {
+    color: 0xe4ddd0,
+    normalStrength: 1.35,
+    clearcoat: 0.0,
+    sheen: 0.36,
+    sheenRoughness: 0.92,
+    sheenColor: new THREE.Color(0xf0eadc),
+    envMapIntensity: 0.24,
+    giStrength: 0.64,
+    vertexColors: true,
   });
-  for (let i = 0; i < 6; i++) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.016, 0.068), matWood);
-    slat.position.set(BATH_ROOM_DIMS.tubCenterX + 0.04, 0.008, BATH_ROOM_DIMS.tubCenterZ + 0.60 + i * 0.078);
-    slat.receiveShadow = true;
-    matSlats.add(slat);
+  const rugFringeMat = mats.plain(
+    { color: 0xd8d0c0, roughness: 0.92, metalness: 0.0, vertexColors: true },
+    0.62,
+  );
+  const rugLoader = new GLTFLoader();
+  rugLoader.load(
+    bathmatGlbUrl,
+    (gltf) => {
+      const root = gltf.scene;
+      root.position.set(BATH_ROOM_DIMS.tubCenterX + 0.04, 0.002, BATH_ROOM_DIMS.tubCenterZ + 0.84);
+      root.rotation.y = 0.035; // slight natural non-CAD lived-in angle!
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        obj.material = obj.name.toLowerCase().includes('fringe') ? rugFringeMat : rugMat;
+      });
+      scene.add(root);
+      ensureLightmapUvChannel(root);
+    },
+    undefined,
+    (err) => {
+      console.warn('[PalmBath] Failed to load Blender bath rug GLB:', err);
+    },
+  );
+
+  // Blender 4.2 Grounded Lived-in Floor Clutter (askew vintage bath slippers, weathered wooden bath stool,
+  // casually draped damp linen towel, hammered brass dipper bowl, volcanic pumice foot-stone & curled fallen leaves!)
+  const slipperMat = mats.pbr('rug', {
+    color: 0xc2b294,
+    repeat: [2.2, 2.2],
+    normalStrength: 1.15,
+    clearcoat: 0.0,
+    envMapIntensity: 0.26,
+    giStrength: 0.62,
+    vertexColors: true,
+  });
+  const stoolWoodMat = mats.pbr('louver', {
+    color: 0x9b7958,
+    normalStrength: 1.12,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.56,
+    envMapIntensity: 0.32,
+    giStrength: 0.60,
+    vertexColors: true,
+  });
+  const drapedTowelMat = mats.pbr('towel', {
+    color: 0xd6d2c5,
+    repeat: [2.4, 2.4],
+    normalStrength: 1.15,
+    clearcoat: 0.0,
+    sheen: 0.32,
+    sheenRoughness: 0.90,
+    envMapIntensity: 0.22,
+    giStrength: 0.62,
+    vertexColors: true,
+  });
+  const pumiceMat = mats.pbr('sponge', {
+    color: 0x7a766c,
+    normalStrength: 1.35,
+    clearcoat: 0.0,
+    envMapIntensity: 0.18,
+    giStrength: 0.62,
+    vertexColors: true,
+  });
+  const fallenLeafMat = mats.plain(
+    { color: 0x4b5c2c, roughness: 0.68, metalness: 0.0, side: THREE.DoubleSide, vertexColors: true },
+    0.58,
+  );
+  const clutterLoader = new GLTFLoader();
+  clutterLoader.load(
+    clutterGlbUrl,
+    (gltf) => {
+      const root = gltf.scene;
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const n = obj.name.toLowerCase();
+        if (n.includes('slipper')) {
+          obj.material = slipperMat;
+        } else if (n.includes('stool')) {
+          obj.material = stoolWoodMat;
+        } else if (n.includes('towel')) {
+          obj.material = drapedTowelMat;
+        } else if (n.includes('brass') || n.includes('bowl')) {
+          obj.material = brassMat;
+        } else if (n.includes('pumice')) {
+          obj.material = pumiceMat;
+        } else {
+          obj.material = fallenLeafMat;
+        }
+      });
+      scene.add(root);
+      ensureLightmapUvChannel(root);
+    },
+    undefined,
+    (err) => {
+      console.warn('[PalmBath] Failed to load Blender floor clutter GLB:', err);
+    },
+  );
+
+  // ==================== 6C. ARCHITECTURAL IMPERFECTIONS (SEAM GRIME, DAMP CORNERS, WATER STREAKS & WET PUDDLES) ====================
+  const grimeMat = new THREE.MeshBasicMaterial({
+    map: textures.seamGrime,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const addGrimeDecal = (
+    pos: [number, number, number],
+    rot: [number, number, number],
+    size: [number, number],
+    opacity = 0.42,
+  ) => {
+    const m = opacity === 0.42 ? grimeMat : grimeMat.clone();
+    if (opacity !== 0.42) m.opacity = opacity;
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), m);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.rotation.set(rot[0], rot[1], rot[2]);
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+  };
+
+  // Back wall damp corner seams & rain-drip water streaks below window sill & along chair-rail
+  addGrimeDecal([-halfW + 0.34, 1.32, backZ + 0.008], [0, 0, 0], [0.68, 1.55], 0.44);
+  addGrimeDecal([halfW - 0.34, 1.36, backZ + 0.008], [0, 0, 0], [0.68, 1.50], 0.40);
+  addGrimeDecal([-0.55, 0.56, backZ + 0.042], [0, 0, 0], [1.15, 0.62], 0.36);
+  addGrimeDecal([0.58, 0.54, backZ + 0.042], [0, 0, 0], [1.12, 0.60], 0.34);
+  // Left & right tile-to-wainscot seam moisture stains + corner mildew
+  addGrimeDecal([-halfW + 0.008, 1.24, -1.25], [0, Math.PI / 2, 0], [1.25, 1.15], 0.38);
+  addGrimeDecal([halfW - 0.008, 1.28, -0.35], [0, -Math.PI / 2, 0], [1.35, 1.10], 0.36);
+  addGrimeDecal([-halfW + 0.008, 0.42, 0.35], [0, Math.PI / 2, 0], [1.45, 0.72], 0.34);
+  // Floor corner dust & baseboard damp grime strips
+  addGrimeDecal([-halfW + 0.42, 0.004, backZ + 0.42], [-Math.PI / 2, 0, 0], [0.85, 0.85], 0.46);
+  addGrimeDecal([halfW - 0.42, 0.004, backZ + 0.42], [-Math.PI / 2, 0, 0], [0.85, 0.85], 0.42);
+  addGrimeDecal([BATH_ROOM_DIMS.tubCenterX - 0.68, 0.004, BATH_ROOM_DIMS.tubCenterZ + 0.34], [-Math.PI / 2, 0, 0.4], [0.88, 0.66], 0.36);
+  addGrimeDecal([BATH_ROOM_DIMS.monsteraX + 0.14, 0.004, BATH_ROOM_DIMS.monsteraZ + 0.16], [-Math.PI / 2, 0, 1.1], [0.78, 0.72], 0.38);
+
+  // Subtle wet floor specular puddles around bathtub shower splash zone & bath rug
+  const puddleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x263834,
+    roughness: 0.08,
+    metalness: 0.02,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.06,
+    transparent: true,
+    opacity: 0.24,
+    envMapIntensity: 1.35,
+    depthWrite: false,
+  });
+  for (const [px, pz, rx, rz, rot] of [
+    [-0.68, -0.14, 0.32, 0.22, 0.35],
+    [0.52, -0.02, 0.24, 0.17, -0.55],
+    [-0.22, 0.56, 0.26, 0.16, 0.18],
+  ]) {
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 24), puddleMat);
+    puddle.rotation.x = -Math.PI / 2;
+    puddle.rotation.z = rot;
+    puddle.scale.set(rx, rz, 1);
+    puddle.position.set(px, 0.0032, pz);
+    scene.add(puddle);
   }
-  scene.add(matSlats);
 
   // ==================== 7. LIGHTING RIG (BALANCED WITH 12-BOUNCE LINEAR HDR LIGHTMAPS) ====================
   const hemiLight = new THREE.HemisphereLight(0xa6cbd2, 0x3b4d44, 0.68);

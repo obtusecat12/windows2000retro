@@ -93,6 +93,11 @@ import soapDishAlbedoUrl from '../assets/images/palm_bath/bath_soap_dish_albedo.
 import soapDishNormalUrl from '../assets/images/palm_bath/bath_soap_dish_normal.png';
 import soapDishOrmUrl from '../assets/images/palm_bath/bath_soap_dish_orm.png';
 import seaSpongeOrmUrl from '../assets/images/palm_bath/bath_sea_sponge_orm.png';
+import rugAlbedoUrl from '../assets/images/palm_bath/bath_rug_albedo.webp';
+import rugNormalUrl from '../assets/images/palm_bath/bath_rug_normal.png';
+import rugOrmUrl from '../assets/images/palm_bath/bath_rug_orm.png';
+import windowFogUrl from '../assets/images/palm_bath/bath_window_fog.png';
+import seamGrimeUrl from '../assets/images/palm_bath/bath_seam_grime.png';
 
 export type PalmBathTextureKind = 'albedo' | 'normal' | 'orm' | 'alpha' | 'emissive' | 'effect';
 
@@ -202,6 +207,11 @@ export interface PalmBathTextureSet {
   soapDishNormal: THREE.Texture;
   soapDishOrm: THREE.Texture;
   seaSpongeOrm: THREE.Texture;
+  rugAlbedo: THREE.Texture;
+  rugNormal: THREE.Texture;
+  rugOrm: THREE.Texture;
+  windowFog: THREE.Texture;
+  seamGrime: THREE.Texture;
 }
 
 export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
@@ -221,7 +231,7 @@ export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
   { key: 'caddyWood', url: caddyWoodUrl, filename: 'bath_caddy_wood.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '蜂蜜柚木浴缸搁板' },
   { key: 'monsteraLeaf', url: monsteraLeafUrl, filename: 'bath_monstera_leaf.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '翠绿龟背竹叶片' },
   { key: 'foliageBranch', url: foliageBranchUrl, filename: 'bath_foliage_branch.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '湿润垂叶花枝' },
-  { key: 'ceramicPlanter', url: ceramicPlanterUrl, filename: 'bath_ceramic_planter.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '窑变青瓷花盆' },
+  { key: 'ceramicPlanter', url: ceramicPlanterUrl, filename: 'bath_ceramic_planter.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '窑变青瓷花盆' },
   { key: 'duckyAlbedo', url: duckyAlbedoUrl, filename: 'bath_ducky_albedo.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '经典橡皮小黄鸭' },
   { key: 'waterEmeraldSwirl', url: waterEmeraldSwirlUrl, filename: 'bath_water_emerald_swirl.webp', kind: 'effect', srgb: true, repeat: [1, 1], clamp: false, label: '翠绿涌泉水体涡流' },
   { key: 'steamWispy', url: steamWispyUrl, filename: 'bath_steam_wispy.webp', kind: 'effect', srgb: true, repeat: [1, 1], clamp: false, label: '细腻拉丝体积雾 A' },
@@ -250,8 +260,8 @@ export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
   { key: 'louverWoodOrm', url: louverWoodOrmUrl, filename: 'bath_louver_wood_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '百叶窗木纹粗糙度' },
   { key: 'caddyWoodNormal', url: caddyWoodNormalUrl, filename: 'bath_caddy_wood_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: false, label: '搁板木纹法线' },
   { key: 'caddyWoodOrm', url: caddyWoodOrmUrl, filename: 'bath_caddy_wood_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '搁板水渍粗糙度' },
-  { key: 'ceramicPlanterNormal', url: ceramicPlanterNormalUrl, filename: 'bath_ceramic_planter_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: true, label: '陶盆拉坯法线' },
-  { key: 'ceramicPlanterOrm', url: ceramicPlanterOrmUrl, filename: 'bath_ceramic_planter_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: true, label: '陶盆窑釉粗糙度' },
+  { key: 'ceramicPlanterNormal', url: ceramicPlanterNormalUrl, filename: 'bath_ceramic_planter_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: false, label: '陶盆拉坯法线' },
+  { key: 'ceramicPlanterOrm', url: ceramicPlanterOrmUrl, filename: 'bath_ceramic_planter_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '陶盆窑釉粗糙度' },
   { key: 'monsteraLeafAlt', url: monsteraLeafAltUrl, filename: 'bath_monstera_leaf_alt.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '龟背竹叶片变体' },
   { key: 'monsteraLeafNormal', url: monsteraLeafNormalUrl, filename: 'bath_monstera_leaf_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: true, label: '龟背竹叶脉法线' },
   { key: 'monsteraLeafOrm', url: monsteraLeafOrmUrl, filename: 'bath_monstera_leaf_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: true, label: '龟背竹蜡质粗糙度' },
@@ -276,7 +286,7 @@ export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
   { key: 'frostedGlassOrm', url: frostedGlassOrmUrl, filename: 'bath_frosted_glass_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '磨砂乳白灯罩材质' },
   { key: 'mirrorFogMask', url: mirrorFogMaskUrl, filename: 'bath_mirror_fog_mask.png', kind: 'alpha', srgb: false, repeat: [1, 1], clamp: true, label: '复古铜镜水雾蒙版' },
 
-  // === 21 Standalone Hero Prop & Scalloped Seashell Sink PBR Maps ===
+  // === 26 Standalone Hero Prop, Seamless Rug & Architectural Imperfection PBR Maps ===
   { key: 'shellSinkAlbedo', url: shellSinkAlbedoUrl, filename: 'bath_shell_sink_albedo.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '贝壳窑变青瓷釉面' },
   { key: 'shellSinkNormal', url: shellSinkNormalUrl, filename: 'bath_shell_sink_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: false, label: '贝壳瓷盆釉面法线' },
   { key: 'shellSinkOrm', url: shellSinkOrmUrl, filename: 'bath_shell_sink_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '贝壳瓷盆釉面粗糙度' },
@@ -298,6 +308,11 @@ export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
   { key: 'soapDishNormal', url: soapDishNormalUrl, filename: 'bath_soap_dish_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: false, label: '冰裂纹皂碟法线' },
   { key: 'soapDishOrm', url: soapDishOrmUrl, filename: 'bath_soap_dish_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '冰裂纹釉面粗糙度' },
   { key: 'seaSpongeOrm', url: seaSpongeOrmUrl, filename: 'bath_sea_sponge_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '天然海绵孔隙粗糙度' },
+  { key: 'rugAlbedo', url: rugAlbedoUrl, filename: 'bath_rug_albedo.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '复古编织棉麻地毯' },
+  { key: 'rugNormal', url: rugNormalUrl, filename: 'bath_rug_normal.png', kind: 'normal', srgb: false, repeat: [1, 1], clamp: false, label: '地毯编织纱线法线' },
+  { key: 'rugOrm', url: rugOrmUrl, filename: 'bath_rug_orm.png', kind: 'orm', srgb: false, repeat: [1, 1], clamp: false, label: '地毯哑光纤维粗糙度' },
+  { key: 'windowFog', url: windowFogUrl, filename: 'bath_window_fog.png', kind: 'effect', srgb: true, repeat: [1, 1], clamp: true, label: '窗玻璃不均匀水雾凝露' },
+  { key: 'seamGrime', url: seamGrimeUrl, filename: 'bath_seam_grime.png', kind: 'effect', srgb: true, repeat: [1, 1], clamp: true, label: '墙缝潮湿水渍灰尘贴花' },
 ] as const;
 
 export const PALM_BATH_TEXTURE_COUNT: number = PALM_BATH_TEXTURE_SPECS.length;
