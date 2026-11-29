@@ -136,33 +136,39 @@ function createMappedWallRect(
 }
 
 /**
- * Parametric oval-stadium Victorian freestanding clawfoot bathtub hull (both outer & inner glazed walls + rolled rim).
+ * High-craft sculpted Victorian cast-iron enamel clawfoot bathtub hull (96x20):
+ *  - Thick double-stepped rolled lip + recessed under-rim neck groove
+ *  - Subtle asymmetric slipper-back headrest rise on the right (+X) & sturdy tap-end on the left (-X)
+ *  - Lower cast-iron belly molding rib & gentle hand-cast organic micro-undulation (zero sterile CAD perfection!)
  */
 function createVictorianTubHullGeometry(
   halfLen: number,
   halfWid: number,
   height: number,
 ): THREE.BufferGeometry {
-  const segU = 64;
-  // Cross-section profile from inner floor -> up inner wall -> over thick rolled Victorian rim -> down outer wall -> under curved belly
+  const segU = 96;
+  // Cross-section profile: [radialScale, yNorm] from inner floor -> inner wall -> stepped rolled lip -> neck groove -> sculpted belly -> cast-iron lower rib -> base
   const profile: Array<[number, number]> = [
-    // [radialScale, y]
-    [0.02, 0.08],
-    [0.64, 0.09],
-    [0.78, 0.14],
-    [0.86, 0.30],
-    [0.91, 0.50],
-    [0.94, 0.62],
-    [0.97, 0.675], // inner rim crest
-    [1.025, 0.688], // top of rolled porcelain rim
-    [1.065, 0.665], // outer rolled lip
-    [1.055, 0.625], // under rolled lip
-    [1.01, 0.59],
-    [0.985, 0.44],
-    [0.935, 0.25],
-    [0.84, 0.12],
-    [0.70, 0.06],
-    [0.02, 0.055],
+    [0.02, 0.078],
+    [0.58, 0.084],
+    [0.74, 0.118],
+    [0.83, 0.215],
+    [0.885, 0.365],
+    [0.922, 0.515],
+    [0.950, 0.625],
+    [0.978, 0.674], // inner rolled rim shoulder
+    [1.028, 0.692], // top crest of thick rolled cast-iron lip
+    [1.076, 0.672], // outer rolled lip swell
+    [1.072, 0.632], // underside of rolled lip
+    [1.012, 0.604], // crisp recessed neck groove beneath rolled rim!
+    [1.022, 0.562], // upper shoulder molding below groove
+    [0.996, 0.435], // sculpted outer cast-iron wall
+    [0.958, 0.285],
+    [0.902, 0.175], // subtle cast-iron lower belly rib
+    [0.848, 0.122],
+    [0.715, 0.064],
+    [0.420, 0.052],
+    [0.02, 0.048],
   ];
 
   const rings = profile.length;
@@ -173,21 +179,35 @@ function createVictorianTubHullGeometry(
   for (let r = 0; r < rings; r++) {
     const [radScale, py] = profile[r];
     const v = r / (rings - 1);
+    const isOuterWall = r >= 10 && r <= 17;
+    const isRim = r >= 7 && r <= 11;
     for (let i = 0; i <= segU; i++) {
       const u = i / segU;
       const th = u * Math.PI * 2;
-      // Smooth superellipse / vintage oval tub footprint (slightly rounder ends, gently sloped head on right)
       const c = Math.cos(th);
       const s = Math.sin(th);
-      const superX = Math.sign(c) * Math.pow(Math.abs(c), 0.86);
-      const superZ = Math.sign(s) * Math.pow(Math.abs(s), 0.92);
-      // Slight graceful Victorian headrest flare on +X end
-      const headFlare = c > 0 ? 1 + 0.055 * c * Math.max(0, (py - 0.35) / 0.35) : 1;
-      const x = superX * halfLen * radScale;
-      const z = superZ * halfWid * radScale;
-      const y = (py / 0.688) * height * headFlare;
+      // Classic antique stadium-oval footprint with slightly fuller shoulders
+      const superX = Math.sign(c) * Math.pow(Math.abs(c), 0.84);
+      const superZ = Math.sign(s) * Math.pow(Math.abs(s), 0.90);
+
+      // Graceful asymmetric slipper-back rise on +X headrest end & subtle shoulder flare
+      const yFrac = Math.max(0, (py - 0.24) / 0.45);
+      const headBackLift = c > 0 ? 1.0 + 0.088 * Math.pow(c, 1.35) * yFrac : 1.0;
+      const sideSwell = 1.0 + 0.018 * Math.abs(s) * Math.sin(yFrac * Math.PI);
+
+      // Subtle hand-cast cast-iron micro irregularity (breaks sterile mathematical perfection!)
+      const wobbleAmp = isOuterWall ? 0.0042 : isRim ? 0.0022 : 0.0014;
+      const castWobble =
+        (Math.sin(th * 5.0 + py * 9.0) * 0.55 +
+          Math.cos(th * 9.0 - py * 14.0) * 0.30 +
+          Math.sin(th * 13.0 + py * 6.0) * 0.15) *
+        wobbleAmp;
+
+      const x = superX * halfLen * radScale + c * castWobble;
+      const z = superZ * halfWid * radScale * sideSwell + s * castWobble;
+      const y = (py / 0.692) * height * headBackLift + castWobble * 0.45;
       positions.push(x, y, z);
-      uvs.push(u * 2.5, v * 1.4);
+      uvs.push(u * 2.8, v * 1.6);
     }
   }
 
@@ -206,6 +226,7 @@ function createVictorianTubHullGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('uv1', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setAttribute('uv2', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
@@ -932,17 +953,17 @@ function buildMonsteraPlant(
   group.add(foliageGroup);
 
   const stemMat = mats.plain(
-    { color: 0x264f2c, roughness: 0.48, metalness: 0.02, clearcoat: 0.14 },
+    { color: 0x264f2c, roughness: 0.54, metalness: 0.01, clearcoat: 0.04, clearcoatRoughness: 0.48 },
     0.58,
   );
   const leafMatA = mats.pbr('monstera', {
     transparent: false,
     alphaTest: 0.24,
     side: THREE.DoubleSide,
-    normalStrength: 0.9,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.30,
-    envMapIntensity: 0.72,
+    normalStrength: 0.95,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.44,
     giStrength: 0.66,
     translucency: 0.48,
   });
@@ -950,10 +971,10 @@ function buildMonsteraPlant(
     transparent: false,
     alphaTest: 0.24,
     side: THREE.DoubleSide,
-    normalStrength: 0.9,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.30,
-    envMapIntensity: 0.72,
+    normalStrength: 0.95,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.44,
     giStrength: 0.66,
     translucency: 0.48,
   });
@@ -1124,10 +1145,10 @@ function buildSideViewVanitySink(
 
   // Veined Carrara marble countertop slab with calibrated PBR normal/ORM & beveled bullnose edges
   const marbleMat = mats.pbr('marble', {
-    normalStrength: 0.68,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.20,
-    envMapIntensity: 0.72,
+    normalStrength: 0.72,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.32,
+    envMapIntensity: 0.46,
     giStrength: 0.32,
   });
   const topThick = 0.036;
@@ -1149,10 +1170,10 @@ function buildSideViewVanitySink(
   // 9 fluted scalloped petals, flat back tap-deck, kiln-fired mottled celadon glaze, slotted overflow & brass drain!
   const shellSinkMat = mats.pbr('shellSink', {
     color: 0xeaf4f0,
-    normalStrength: 0.58,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 0.96,
+    normalStrength: 0.68,
+    clearcoat: 0.38,
+    clearcoatRoughness: 0.16,
+    envMapIntensity: 0.62,
     giStrength: 0.36,
   });
 
@@ -1517,56 +1538,57 @@ export function buildPalmBathScene(
   // Calibrated PBR Material Library (wires all 67 albedo + OpenGL normal + packed ORM maps + 12-bounce 3D GI)
   const mats = new PalmBathMaterialLibrary(textures, initialBakedMaps);
 
+  // Worn antique cast-iron porcelain enamel (ZERO greasy clearcoat — ORM roughness 0.27..0.85 drives matte wear & grime!)
   const porcelainMat = mats.pbr('porcelain', {
-    color: 0xdce8f2,
-    normalStrength: 0.35,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 0.78,
+    color: 0xdce6ee,
+    normalStrength: 0.95,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.44,
+    envMapIntensity: 0.46,
     lightMap: initialBakedMaps.propLightMap,
-    lightMapIntensity: 0.32,
+    lightMapIntensity: 0.34,
     giStrength: 0.34,
   });
 
   const brassMat = mats.pbr('brass', {
     normalStrength: 0.95,
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.28,
-    envMapIntensity: 1.32,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.38,
+    envMapIntensity: 1.15,
     giStrength: 0.45,
   });
 
   const brushedBrassMat = mats.pbr('brushedBrass', {
-    normalStrength: 0.72,
-    clearcoat: 0.20,
-    clearcoatRoughness: 0.28,
-    envMapIntensity: 1.35,
+    normalStrength: 0.78,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.38,
+    envMapIntensity: 1.18,
     giStrength: 0.42,
   });
 
   const pewterMat = mats.pbr('pewter', {
-    normalStrength: 0.65,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.26,
-    envMapIntensity: 1.25,
+    normalStrength: 0.68,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.35,
+    envMapIntensity: 1.12,
     giStrength: 0.45,
   });
 
   const louverWoodMat = mats.pbr('louver', {
-    normalStrength: 0.85,
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.48,
-    envMapIntensity: 0.42,
+    normalStrength: 0.90,
+    clearcoat: 0.03,
+    clearcoatRoughness: 0.56,
+    envMapIntensity: 0.32,
     lightMap: initialBakedMaps.propLightMap,
     lightMapIntensity: 0.48,
     giStrength: 0.55,
   });
 
   const wainscotWoodMat = mats.pbr('wainscot', {
-    normalStrength: 0.85,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.44,
-    envMapIntensity: 0.44,
+    normalStrength: 0.92,
+    clearcoat: 0.04,
+    clearcoatRoughness: 0.54,
+    envMapIntensity: 0.34,
     lightMap: initialBakedMaps.propLightMap,
     lightMapIntensity: 0.48,
     giStrength: 0.55,
@@ -1585,10 +1607,10 @@ export function buildPalmBathScene(
   } = {
     back: mats.pbr('wallTile', {
       color: 0xeaf2f0,
-      normalStrength: 0.92,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.62,
+      normalStrength: 0.96,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.46,
       lightMap: initialBakedMaps.backWallLightMap,
       lightMapIntensity: lmScale * 1.12,
       volumeGi: false,
@@ -1596,10 +1618,10 @@ export function buildPalmBathScene(
     left: mats.pbr('wallTile', {
       color: 0xeaf2f0,
       repeat: [2.4, 1.4],
-      normalStrength: 0.92,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.60,
+      normalStrength: 0.96,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.45,
       lightMap: initialBakedMaps.leftWallLightMap,
       lightMapIntensity: lmScale * 1.12,
       volumeGi: false,
@@ -1607,20 +1629,20 @@ export function buildPalmBathScene(
     right: mats.pbr('wallTile', {
       color: 0xeaf2f0,
       repeat: [2.4, 1.4],
-      normalStrength: 0.92,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.62,
+      normalStrength: 0.96,
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.46,
       lightMap: initialBakedMaps.rightWallLightMap,
       lightMapIntensity: lmScale * 1.12,
       volumeGi: false,
     }),
     floor: mats.pbr('floorSlate', {
       repeat: [2.4, 2.8],
-      normalStrength: 1.15,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 0.78,
+      normalStrength: 1.18,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.62,
       lightMap: initialBakedMaps.floorLightMap,
       lightMapIntensity: lmScale * 1.15,
       volumeGi: false,
@@ -1749,51 +1771,65 @@ export function buildPalmBathScene(
   }
 
   // ==================== 2. MULTI-LAYERED DEEP EMERALD RAINFOREST OUTSIDE WINDOW ====================
+  // Strictly placed outside the outward-swinging louvered shutter sweep volume (hinge z = -1.865, leafW = 1.225 -> max sweep z = -3.15)!
   const rainforestMats: THREE.ShaderMaterial[] = [];
   const winCy = (winMinY + winMaxY) * 0.5;
 
-  // Far misty emerald tropical canopy backdrop (z = -4.25)
+  // Far misty emerald tropical canopy backdrop (z = -5.55)
   const rfFarMat = createRainforestLayerMaterial(textures.rainforestFar, 0.008, true);
   rainforestMats.push(rfFarMat);
-  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 4.2, 8, 6), rfFarMat);
-  rfFar.position.set(0, winCy + 0.12, -4.25);
+  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 5.3, 8, 6), rfFarMat);
+  rfFar.position.set(0, winCy + 0.14, -5.55);
   scene.add(rfFar);
 
-  // Mid lush tropical palm fronds, giant leaves & hanging lianas (z = -3.05)
+  // Mid lush tropical palm fronds, giant leaves & hanging lianas (z = -4.35)
   const rfMidMat = createRainforestLayerMaterial(textures.rainforestMid, 0.024, false);
   rainforestMats.push(rfMidMat);
-  const rfMid = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.85, 10, 8), rfMidMat);
-  rfMid.position.set(0, winCy + 0.04, -3.05);
+  const rfMid = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.7, 10, 8), rfMidMat);
+  rfMid.position.set(0, winCy + 0.06, -4.35);
   scene.add(rfMid);
 
-  // Near glistening dark-emerald fern & palm fronds framing the window sill (z = -2.26)
+  // Near glistening dark-emerald fern & palm fronds framing the exterior sill (z = -3.42, clear of shutter sweep!)
   const rfNearMat = createRainforestLayerMaterial(textures.rainforestNear, 0.032, false);
   rainforestMats.push(rfNearMat);
-  const rfNear = new THREE.Mesh(new THREE.PlaneGeometry(3.45, 2.15, 8, 6), rfNearMat);
-  rfNear.position.set(0, winCy + 0.02, -2.26);
+  const rfNear = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 2.85, 8, 6), rfNearMat);
+  rfNear.position.set(0, winCy + 0.02, -3.42);
   scene.add(rfNear);
 
-  // Source-Engine 3D Cross-Plane Tropical Fern & Palm Clusters framing the exterior window sill (strictly outside backZ=-1.90!)
+  // Source-Engine 3D Cross-Plane Tropical Fern & Palm Clusters outside the shutter sweep volume,
+  // with real-time bounding-cylinder collision deflection driven by the shutter leaf OBBs in update()!
   const crossFernPositions: Array<[number, number, number, number, number]> = [
-    [-0.92, winMinY - 0.16, -2.68, 1.28, 1.22],
-    [0.94, winMinY - 0.14, -2.72, 1.30, 1.24],
-    [-0.36, winMinY - 0.28, -2.95, 1.18, 1.08],
-    [0.42, winMinY - 0.26, -3.02, 1.22, 1.12],
+    [-1.12, winMinY - 0.12, -3.78, 1.48, 1.38],
+    [1.14, winMinY - 0.10, -3.82, 1.50, 1.40],
+    [-0.44, winMinY - 0.24, -4.08, 1.36, 1.24],
+    [0.48, winMinY - 0.22, -4.16, 1.40, 1.28],
   ];
+  const exteriorFernColliders: Array<{
+    mesh: THREE.Group;
+    baseX: number;
+    baseZ: number;
+    radius: number;
+  }> = [];
   for (const [fx, fy, fz, fw, fh] of crossFernPositions) {
     const bush = buildCrossFernCluster(textures.rainforestSillVines, fw, fh);
     bush.position.set(fx, fy, fz);
     scene.add(bush);
+    exteriorFernColliders.push({
+      mesh: bush,
+      baseX: fx,
+      baseZ: fz,
+      radius: fw * 0.46,
+    });
   }
 
-  // Delicate drifting tropical rainfall streaks right outside the louvered window (active in rain atmosphere!)
+  // Delicate drifting tropical rainfall streaks outside the open shutter swing envelope (z in [-3.38, -4.68])
   const rainCount = 90;
   const rainPos = new Float32Array(rainCount * 6);
   const rainSeeds: Array<{ x: number; y: number; z: number; speed: number; len: number }> = [];
   for (let i = 0; i < rainCount; i++) {
-    const x = -1.6 + ((i * 73) % 100) / 100 * 3.2;
-    const y = 0.7 + ((i * 41) % 100) / 100 * 2.4;
-    const z = -2.15 - ((i * 29) % 100) / 100 * 1.4;
+    const x = -2.1 + ((i * 73) % 100) / 100 * 4.2;
+    const y = 0.7 + ((i * 41) % 100) / 100 * 2.5;
+    const z = -3.38 - ((i * 29) % 100) / 100 * 1.30;
     const speed = 2.6 + ((i * 19) % 100) / 100 * 1.4;
     const len = 0.14 + ((i * 13) % 100) / 100 * 0.12;
     rainSeeds.push({ x, y, z, speed, len });
@@ -1829,7 +1865,7 @@ export function buildPalmBathScene(
   tubGroup.position.set(BATH_ROOM_DIMS.tubCenterX, 0, BATH_ROOM_DIMS.tubCenterZ);
   scene.add(tubGroup);
 
-  // Sculpted white porcelain Victorian clawfoot tub hull raised cleanly on brass feet (y base = 0.105)
+  // Sculpted antique cast-iron Victorian clawfoot tub hull raised cleanly on brass feet (y base = 0.095)
   const tubHullGeo = createVictorianTubHullGeometry(BATH_ROOM_DIMS.tubHalfLen, BATH_ROOM_DIMS.tubHalfWid, 0.595);
   const tubHull = new THREE.Mesh(tubHullGeo, porcelainMat);
   tubHull.position.y = 0.095;
@@ -1837,7 +1873,7 @@ export function buildPalmBathScene(
   tubHull.receiveShadow = true;
   tubGroup.add(tubHull);
 
-  // 4 Ornate Carved Golden-Brass Lion-Paw Claw Feet clasping the curved porcelain belly onto wet floor y = 0!
+  // 4 Sculpted Baroque S-Scroll Cast-Brass Lion-Paw Claw Feet clasping the cast-iron belly onto wet floor y = 0!
   const footOffsets: Array<[number, number]> = [
     [-0.66, 0.25],
     [0.66, 0.25],
@@ -1847,31 +1883,77 @@ export function buildPalmBathScene(
   for (const [fx, fz] of footOffsets) {
     const footGrp = new THREE.Group();
     footGrp.position.set(fx, 0, fz);
-    // Decorative brass acanthus clasp curving up onto tub belly
-    const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), brassMat);
-    clasp.scale.set(1.0, 1.45, 0.72);
-    clasp.position.set(0, 0.135, fz > 0 ? 0.015 : -0.015);
-    footGrp.add(clasp);
+    const zSign = fz > 0 ? 1 : -1;
+    const xSign = fx > 0 ? 1 : -1;
 
-    // Sculpted lion ankle & ball-and-claw paw resting squarely at y = 0.0
-    const ankle = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.036, 0.10, 14), brassMat);
-    ankle.position.set(0, 0.068, fz > 0 ? 0.022 : -0.022);
-    footGrp.add(ankle);
+    // Ornate scalloped cast-brass acanthus mounting plate hugging the tub lower belly
+    const plate = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 12), brassMat);
+    plate.scale.set(1.15, 1.38, 0.52);
+    plate.position.set(0, 0.158, zSign * 0.004);
+    plate.rotation.x = zSign * 0.34;
+    plate.castShadow = true;
+    footGrp.add(plate);
 
-    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.040, 14, 12), brassMat);
-    ball.scale.set(1.18, 0.76, 1.18);
-    ball.position.set(0, 0.030, fz > 0 ? 0.032 : -0.032);
+    // Sculpted Baroque S-scroll leg strut curving outward from tub belly to lion-paw ankle
+    const scrollCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.172, zSign * 0.002),
+      new THREE.Vector3(xSign * 0.012, 0.132, zSign * 0.036),
+      new THREE.Vector3(xSign * 0.018, 0.082, zSign * 0.024),
+      new THREE.Vector3(xSign * 0.022, 0.044, zSign * 0.044),
+    ]);
+    const scrollLeg = new THREE.Mesh(new THREE.TubeGeometry(scrollCurve, 16, 0.024, 12, false), brassMat);
+    scrollLeg.castShadow = true;
+    footGrp.add(scrollLeg);
+
+    // Molded brass collar ring at the ankle joint
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 10, 18), brassMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(xSign * 0.020, 0.056, zSign * 0.036);
+    footGrp.add(collar);
+
+    // Floor orb gripped firmly by the cast-brass lion talons at y = 0.0
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 12), brassMat);
+    ball.scale.set(1.14, 0.78, 1.14);
+    ball.position.set(xSign * 0.024, 0.029, zSign * 0.046);
+    ball.castShadow = true;
     footGrp.add(ball);
 
-    // 3 carved brass lion toes gripping the floor ball
+    // 3 curved cast-brass lion-paw talons arching over the floor orb
     for (let t = -1; t <= 1; t++) {
-      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.014, 10, 8), brassMat);
-      toe.scale.set(0.85, 1.1, 1.55);
-      toe.position.set(t * 0.022, 0.022, (fz > 0 ? 0.058 : -0.058));
-      footGrp.add(toe);
+      const talonCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(xSign * 0.020 + t * 0.014, 0.054, zSign * 0.040),
+        new THREE.Vector3(xSign * 0.024 + t * 0.024, 0.040, zSign * 0.068),
+        new THREE.Vector3(xSign * 0.026 + t * 0.026, 0.016, zSign * 0.076),
+      ]);
+      const talon = new THREE.Mesh(new THREE.TubeGeometry(talonCurve, 10, 0.0095, 8, false), brassMat);
+      footGrp.add(talon);
     }
     tubGroup.add(footGrp);
   }
+
+  // 3D Embossed Brass Overflow Rosette & Beaded Plug Chain inside left wall of the tub!
+  const overflowGroup = new THREE.Group();
+  const ovX = -BATH_ROOM_DIMS.tubHalfLen + 0.068;
+  const ovY = 0.565;
+  const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.033, 0.012, 20), brassMat);
+  rosette.rotation.z = Math.PI / 2;
+  rosette.position.set(ovX, ovY, 0);
+  overflowGroup.add(rosette);
+  const rosetteRim = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0045, 8, 20), brassMat);
+  rosetteRim.rotation.y = Math.PI / 2;
+  rosetteRim.position.set(ovX + 0.006, ovY, 0);
+  overflowGroup.add(rosetteRim);
+  const chainEye = new THREE.Mesh(new THREE.TorusGeometry(0.008, 0.0022, 6, 12), brassMat);
+  chainEye.position.set(ovX + 0.012, ovY - 0.014, 0);
+  overflowGroup.add(chainEye);
+  // Subtle hanging beaded brass plug chain descending into the emerald bathwater
+  for (let b = 0; b < 9; b++) {
+    const t = b / 8;
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.0034, 6, 6), brassMat);
+    bead.position.set(ovX + 0.014 + Math.sin(t * 2.2) * 0.004, ovY - 0.022 - t * 0.088, Math.sin(t * 3.1) * 0.003);
+    overflowGroup.add(bead);
+  }
+  tubGroup.add(overflowGroup);
 
   // Luminous Emerald-Jade Swirling Bathwater Surface inside the horizontal clawfoot tub!
   const tubWaterGeo = createOvalWaterGeometry(BATH_ROOM_DIMS.tubHalfLen * 0.91, BATH_ROOM_DIMS.tubHalfWid * 0.89, 44);
@@ -1966,6 +2048,10 @@ export function buildPalmBathScene(
     initialBakedMaps.field,
     duckyWorldPos,
     candleWorldPos,
+    (loadedRoot) => {
+      ensureLightmapUvChannel(loadedRoot);
+      registerInteractive('ducky', loadedRoot);
+    },
   );
   duckyGroup.position.set(-0.22, BATH_ROOM_DIMS.tubWaterY - 0.012, 0.03);
   duckyGroup.rotation.y = -0.35;
@@ -2296,6 +2382,49 @@ export function buildPalmBathScene(
     const slatAngle = 0.14 + (1 - shutterOpenCurr) * 0.92;
     for (let i = 0; i < shutterRig.slats.length; i++) {
       shutterRig.slats[i].rotation.x = slatAngle;
+    }
+
+    // 1B. Real-time shutter-leaf collision volume solver vs exterior tropical ferns (ZERO clipping during swing!)
+    const leafW = winHalfW - 0.015;
+    const hingeZ = backZ + 0.035;
+    const lx0 = -winHalfW + 0.008;
+    const lx1 = lx0 + leafW * Math.cos(leafSwing);
+    const lz1 = hingeZ - leafW * Math.sin(leafSwing);
+    const rx0 = winHalfW - 0.008;
+    const rx1 = rx0 - leafW * Math.cos(leafSwing);
+    const rz1 = hingeZ - leafW * Math.sin(leafSwing);
+
+    const pointToSegDist2D = (
+      px: number,
+      pz: number,
+      ax: number,
+      az: number,
+      bx: number,
+      bz: number,
+    ): number => {
+      const abx = bx - ax;
+      const abz = bz - az;
+      const lenSq = abx * abx + abz * abz;
+      const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq)) : 0;
+      const cx = ax + abx * t;
+      const cz = az + abz * t;
+      return Math.hypot(px - cx, pz - cz);
+    };
+
+    for (let i = 0; i < exteriorFernColliders.length; i++) {
+      const col = exteriorFernColliders[i];
+      const dLeft = pointToSegDist2D(col.baseX, col.baseZ, lx0, hingeZ, lx1, lz1);
+      const dRight = pointToSegDist2D(col.baseX, col.baseZ, rx0, hingeZ, rx1, rz1);
+      const minDist = Math.min(dLeft, dRight);
+      const clearance = col.radius + 0.16; // bush radius + shutter thickness + air gap
+      const pen = Math.max(0, clearance - minDist);
+      const pushZ = -pen * 1.15;
+      const pushX = Math.sign(col.baseX || 1) * pen * 0.35;
+      const sway = Math.sin(elapsed * 1.15 + i * 1.7) * 0.025;
+      col.mesh.position.x = col.baseX + pushX;
+      col.mesh.position.z = col.baseZ + pushZ;
+      col.mesh.rotation.x = -pen * 0.42 + sway * 0.6;
+      col.mesh.rotation.z = sway;
     }
 
     // 2. Dynamic lighting, mist color, & volumetric rainforest light shafts

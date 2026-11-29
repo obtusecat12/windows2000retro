@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   SolvedPalmBathRadiosityField,
   evaluatePalmBathRadiosity,
 } from './palmBathRadiosityBaker';
 import { PalmBathMaterialLibrary } from './palmBathMaterials';
 import { PalmBathTextureSet } from './palmBathTextures';
+import duckyGlbUrl from '../assets/models/palm_bath_ducky.glb?url';
 
 /**
  * High-craft sculpted hero props & local multi-bounce lighting baker for the Palm Bath sanctuary:
@@ -79,6 +81,7 @@ export function bakeLocalPropLighting(
     relMat.multiplyMatrices(rootInv, obj.matrixWorld);
     normalMat.getNormalMatrix(relMat);
 
+    const existingColor = geo.attributes.color as THREE.BufferAttribute | undefined;
     const colors = new Float32Array(posAttr.count * 3);
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -108,7 +111,7 @@ export function bakeLocalPropLighting(
         b = floor + irr[2] * 0.62;
       }
 
-      // 2. Resting-surface Contact AO & gentle downward cavity darkening
+      // 2. Resting-surface Contact AO, gentle downward cavity darkening & Blender crevice AO
       const hAboveContact = Math.max(0, vGroup.y - contactY);
       const contactAo = 0.66 + 0.34 * Math.min(1, hAboveContact / 0.032);
       const hemiOcclusion = 0.84 + 0.16 * (wny * 0.5 + 0.5);
@@ -116,6 +119,11 @@ export function bakeLocalPropLighting(
       r *= ao;
       g *= ao;
       b *= ao;
+      if (existingColor) {
+        r *= 0.35 + 0.65 * Math.min(1, existingColor.getX(i));
+        g *= 0.35 + 0.65 * Math.min(1, existingColor.getY(i));
+        b *= 0.35 + 0.65 * Math.min(1, existingColor.getZ(i));
+      }
 
       // 3. Upward luminous emerald-jade caustic bounce from bathwater / sink water
       if (opts.waterWorldY !== undefined && waterStrength > 0) {
@@ -688,178 +696,100 @@ export function buildSculptedRubberDucky(
   field?: SolvedPalmBathRadiosityField | null,
   worldPos?: THREE.Vector3,
   candleWorldPos?: THREE.Vector3,
+  onGlbLoaded?: (root: THREE.Object3D) => void,
 ): THREE.Group {
   const grp = new THREE.Group();
 
+  // Authentic 100% seamless matte soft-touch vintage rubber ducky material (ZERO greasy plastic clearcoat!)
   const bodyMat = mats.pbr('ducky', {
-    color: 0xfad748,
-    normalStrength: 0.62,
-    clearcoat: 0.64,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 0.85,
-    giStrength: 0.58,
+    color: 0xf4cf4c,
+    repeat: [3.2, 3.2],
+    normalStrength: 0.92,
+    clearcoat: 0.0,
+    sheen: 0.22,
+    sheenRoughness: 0.85,
+    sheenColor: new THREE.Color(0xfff0b2),
+    envMapIntensity: 0.34,
+    giStrength: 0.56,
   });
   const billMat = mats.plain(
     {
-      color: 0xe86e24,
-      roughness: 0.24,
-      metalness: 0.02,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.18,
+      color: 0xd96326,
+      roughness: 0.66,
+      metalness: 0.0,
+      clearcoat: 0.0,
+      sheen: 0.16,
+      sheenRoughness: 0.86,
+      envMapIntensity: 0.28,
     },
-    0.58,
+    0.56,
   );
   const eyeMat = mats.plain(
-    { color: 0x0e0f12, roughness: 0.06, metalness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.04 },
+    { color: 0x0d0f13, roughness: 0.09, metalness: 0.04, clearcoat: 0.82, clearcoatRoughness: 0.06 },
     0.35,
   );
 
-  // 1. Continuous closed-manifold sculpted ducky hull (plump waterline belly, full chest, solid upturned tail)
-  const bodyGeo = new THREE.SphereGeometry(0.072, 36, 26);
-  const bp = bodyGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < bp.count; i++) {
-    const ox = bp.getX(i); // -0.072..+0.072 (+X front chest, -X rear tail)
-    const oy = bp.getY(i);
-    const oz = bp.getZ(i);
-    const nx = ox / 0.072; // -1..+1
-    const ny = oy / 0.072; // -1..+1
-
-    const tTail = THREE.MathUtils.smoothstep(-nx, 0.15, 1.0);
-    const tChest = THREE.MathUtils.smoothstep(nx, 0.20, 1.0);
-
-    // Elongate front-to-back, smoothly pinch tail width & vertical thickness into a solid upturned point
-    const x = ox * (1.30 + 0.24 * tTail + 0.06 * tChest);
-    const z = oz * (0.96 - 0.62 * tTail * tTail);
-    const yHalfThick = 0.80 * (1.0 - 0.42 * tTail * tTail);
-    const tailCenterLift = tTail * tTail * 0.048;
-    const chestLift = tChest * tChest * 0.008;
-    let y = 0.032 + oy * yHalfThick + tailCenterLift + chestLift;
-    // Gently flatten waterline keel on bottom
-    if (ny < -0.35 && y < -0.008) {
-      y = -0.008 + (y + 0.008) * 0.35;
-    }
-    bp.setXYZ(i, x, y, z);
-  }
-  bodyGeo.computeVertexNormals();
-  const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
-  bodyMesh.castShadow = true;
-  bodyMesh.receiveShadow = true;
-  grp.add(bodyMesh);
-
-  // 2. Smooth sculpted neck & rounded head with slight cheek fullness
-  const neckGeo = new THREE.CylinderGeometry(0.032, 0.042, 0.038, 24);
-  const neck = new THREE.Mesh(neckGeo, bodyMat);
-  neck.position.set(0.050, 0.068, 0);
-  neck.rotation.z = -0.18;
-  grp.add(neck);
-
-  const headGeo = new THREE.SphereGeometry(0.050, 28, 22);
-  const hp = headGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < hp.count; i++) {
-    const px = hp.getX(i);
-    const py = hp.getY(i);
-    const pz = hp.getZ(i);
-    // Slight cute plump cheeks + subtly elongated back crown
-    const cheek = Math.exp(-Math.pow((py + 0.012) * 35, 2)) * 0.0045;
-    hp.setXYZ(i, px * 1.06, py * 0.98, pz * (1.0 + cheek * 14));
-  }
-  headGeo.computeVertexNormals();
-  const head = new THREE.Mesh(headGeo, bodyMat);
-  head.position.set(0.062, 0.106, 0);
-  head.castShadow = true;
-  grp.add(head);
-
-  // Smooth rounded baby-duck crown curl (two soft overlapping teardrops)
-  const tuftA = new THREE.Mesh(new THREE.SphereGeometry(0.012, 14, 12), bodyMat);
-  tuftA.scale.set(1.55, 0.72, 0.65);
-  tuftA.position.set(0.052, 0.154, 0);
-  tuftA.rotation.z = 0.45;
-  grp.add(tuftA);
-
-  // 3. Sculpted teardrop relief side wings with layered feather curves hugging the body
-  const wingShape = new THREE.Shape();
-  wingShape.moveTo(0.044, 0.0);
-  wingShape.bezierCurveTo(0.032, 0.024, -0.018, 0.024, -0.052, 0.004);
-  wingShape.bezierCurveTo(-0.044, -0.006, -0.032, -0.014, -0.018, -0.016);
-  wingShape.bezierCurveTo(0.010, -0.022, 0.044, -0.014, 0.044, 0.0);
-  const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-    depth: 0.008,
-    bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.005,
-    bevelSegments: 3,
-    curveSegments: 12,
-  });
-  wingGeo.center();
-  wingGeo.computeVertexNormals();
-
-  for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(wingGeo, bodyMat);
-    wing.position.set(-0.008, 0.044, s * 0.062);
-    wing.rotation.y = s * 0.18;
-    wing.rotation.x = -s * 0.16;
-    wing.rotation.z = 0.08;
-    grp.add(wing);
-  }
-
-  // 4. Contoured 2-part curved orange duck bill (upper arched bill + tucked lower mandible)
-  const upperBillGeo = new THREE.SphereGeometry(0.029, 20, 14);
-  const ubp = upperBillGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < ubp.count; i++) {
-    const px = ubp.getX(i);
-    const py = ubp.getY(i);
-    const pz = ubp.getZ(i);
-    const tipCurl = Math.max(0, px / 0.029) * 0.005;
-    ubp.setXYZ(i, px * 1.38, py * 0.36 + tipCurl, pz * 0.88);
-  }
-  upperBillGeo.computeVertexNormals();
-  const upperBill = new THREE.Mesh(upperBillGeo, billMat);
-  upperBill.position.set(0.114, 0.098, 0);
-  grp.add(upperBill);
-
-  const lowerBill = new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 12), billMat);
-  lowerBill.scale.set(1.22, 0.28, 0.76);
-  lowerBill.position.set(0.109, 0.089, 0);
-  grp.add(lowerBill);
-
-  // 5. Recessed glossy dark eyes with crisp white catchlights
-  const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 14, 12), eyeMat);
-    eye.position.set(0.095, 0.118, s * 0.032);
-    grp.add(eye);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0030, 8, 8), catchMat);
-    dot.position.set(0.102, 0.121, s * 0.035);
-    dot.userData.skipLocalBake = true;
-    grp.add(dot);
-  }
-
-  // 6. Delicate translucent water-meniscus foam collar hugging the waterline
+  // Delicate translucent water-meniscus foam collar hugging the waterline
   const meniscusMat = new THREE.MeshBasicMaterial({
     color: 0xd8f0ec,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.24,
     depthWrite: false,
   });
-  const meniscus = new THREE.Mesh(new THREE.RingGeometry(0.074, 0.102, 32), meniscusMat);
+  const meniscus = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.096, 32), meniscusMat);
   meniscus.rotation.x = -Math.PI / 2;
-  meniscus.scale.set(1.22, 0.94, 1.0);
-  meniscus.position.set(-0.006, 0.014, 0);
+  meniscus.scale.set(1.24, 0.94, 1.0);
+  meniscus.position.set(-0.004, 0.012, 0);
   meniscus.userData.skipLocalBake = true;
   grp.add(meniscus);
 
-  if (worldPos) {
-    bakeLocalPropLighting(grp, field, {
-      worldOrigin: worldPos,
-      worldRotY: -0.35,
-      contactPlaneLocalY: 0.005,
-      candleWorldPos,
-      candleStrength: 0.24,
-      waterWorldY: worldPos.y + 0.012,
-      waterBounceStrength: 0.34,
-      ambientFloor: 0.56,
-    });
-  }
+  // Load Blender 4.2.23 LTS organic voxel-sculpted vintage blow-molded rubber ducky (.glb)
+  const loader = new GLTFLoader();
+  loader.load(
+    duckyGlbUrl,
+    (gltf) => {
+      const modelRoot = gltf.scene;
+      // Scale Blender sculpt (0.145m) to hero bath scale (~0.205m) seated cleanly on waterline y = 0.012
+      modelRoot.scale.setScalar(1.42);
+      modelRoot.position.set(0, 0.012, 0);
+
+      modelRoot.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        const n = obj.name.toLowerCase();
+        if (n.includes('bill')) {
+          obj.material = billMat;
+        } else if (n.includes('eye')) {
+          obj.material = eyeMat;
+          obj.userData.skipLocalBake = true;
+        } else {
+          obj.material = bodyMat;
+        }
+      });
+
+      grp.add(modelRoot);
+
+      if (worldPos) {
+        bakeLocalPropLighting(modelRoot, field, {
+          worldOrigin: worldPos,
+          worldRotY: -0.35,
+          contactPlaneLocalY: 0.006,
+          candleWorldPos,
+          candleStrength: 0.24,
+          waterWorldY: worldPos.y + 0.012,
+          waterBounceStrength: 0.34,
+          ambientFloor: 0.56,
+        });
+      }
+
+      onGlbLoaded?.(modelRoot);
+    },
+    undefined,
+    (err) => {
+      console.warn('[PalmBath] Failed to load Blender rubber ducky GLB:', err);
+    },
+  );
 
   return grp;
 }
@@ -977,10 +907,10 @@ export function buildDetailedBathCaddy(
   const group = new THREE.Group();
 
   const woodMat = mats.pbr('caddy', {
-    normalStrength: 0.85,
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.38,
-    envMapIntensity: 0.50,
+    normalStrength: 0.90,
+    clearcoat: 0.05,
+    clearcoatRoughness: 0.52,
+    envMapIntensity: 0.36,
     giStrength: 0.56,
   });
 
