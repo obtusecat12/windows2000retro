@@ -441,3 +441,152 @@ export class BathhouseAudioEngine {
     this.ctx = null;
   }
 }
+
+export class TikiPoolAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private waterfallGain: GainNode | null = null;
+  private waterfallFilter: BiquadFilterNode | null = null;
+  private fountainGain: GainNode | null = null;
+  private fountainFilter: BiquadFilterNode | null = null;
+  private noiseSrcA: AudioBufferSourceNode | null = null;
+  private noiseSrcB: AudioBufferSourceNode | null = null;
+  private swellLfo: OscillatorNode | null = null;
+  private enabled = true;
+  private sysLevel = 0.75;
+
+  private ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    try {
+      if (!this.ctx) {
+        const Ctor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return null;
+        this.ctx = new Ctor();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.enabled ? this.sysLevel * 0.44 : 0;
+        this.masterGain.connect(this.ctx.destination);
+
+        const buf = createSoftBrownPinkNoiseBuffer(this.ctx, 5);
+
+        // Deep lush waterfall roar channel (Volcanic Tiki mouth cascades)
+        this.noiseSrcA = this.ctx.createBufferSource();
+        this.noiseSrcA.buffer = buf;
+        this.noiseSrcA.loop = true;
+        this.waterfallFilter = this.ctx.createBiquadFilter();
+        this.waterfallFilter.type = 'lowpass';
+        this.waterfallFilter.frequency.value = 640;
+        this.waterfallGain = this.ctx.createGain();
+        this.waterfallGain.gain.value = 0.14;
+        this.noiseSrcA.connect(this.waterfallFilter);
+        this.waterfallFilter.connect(this.waterfallGain);
+        this.waterfallGain.connect(this.masterGain);
+
+        // Sparkling mid-high multi-stream Tiki fountain spray channel
+        this.noiseSrcB = this.ctx.createBufferSource();
+        this.noiseSrcB.buffer = buf;
+        this.noiseSrcB.loop = true;
+        this.fountainFilter = this.ctx.createBiquadFilter();
+        this.fountainFilter.type = 'bandpass';
+        this.fountainFilter.frequency.value = 1480;
+        this.fountainFilter.Q.value = 0.8;
+        this.fountainGain = this.ctx.createGain();
+        this.fountainGain.gain.value = 0.065;
+        this.noiseSrcB.connect(this.fountainFilter);
+        this.fountainFilter.connect(this.fountainGain);
+        this.fountainGain.connect(this.masterGain);
+
+        this.swellLfo = this.ctx.createOscillator();
+        this.swellLfo.type = 'sine';
+        this.swellLfo.frequency.value = 0.16;
+        const lfoDepth = this.ctx.createGain();
+        lfoDepth.gain.value = 0.028;
+        this.swellLfo.connect(lfoDepth);
+        lfoDepth.connect(this.waterfallGain.gain);
+
+        this.noiseSrcA.start();
+        this.noiseSrcB.start(0, 2.1);
+        this.swellLfo.start();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  public syncPoolState(opts: {
+    systemVolumePct: number;
+    systemMuted: boolean;
+    appSoundEnabled: boolean;
+    flowActive: boolean;
+    mood: 'noon' | 'sunset' | 'night';
+  }) {
+    this.enabled = opts.appSoundEnabled;
+    this.sysLevel = opts.systemMuted ? 0 : Math.max(0, Math.min(1, opts.systemVolumePct / 100));
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || !this.waterfallGain || !this.fountainGain || !this.waterfallFilter) {
+      return;
+    }
+    const now = ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(this.enabled ? this.sysLevel * 0.44 : 0, now, 0.14);
+    const wfLevel = opts.flowActive ? 0.15 : 0.025;
+    const fnLevel = opts.flowActive ? 0.065 : 0.0;
+    const cutoff = opts.mood === 'noon' ? 720 : opts.mood === 'sunset' ? 580 : 480;
+    this.waterfallGain.gain.setTargetAtTime(wfLevel, now, 0.22);
+    this.fountainGain.gain.setTargetAtTime(fnLevel, now, 0.22);
+    this.waterfallFilter.frequency.setTargetAtTime(cutoff, now, 0.25);
+  }
+
+  public playSplash(pitch = 1.0) {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || !this.enabled) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(260 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(520 * pitch, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(190 * pitch, now + 0.22);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.085, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playFireWhoosh() {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || !this.enabled) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.28);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
+  public dispose() {
+    try {
+      this.noiseSrcA?.stop();
+      this.noiseSrcB?.stop();
+      this.swellLfo?.stop();
+      void this.ctx?.close().catch(() => {});
+    } catch {
+      // ignore
+    }
+    this.ctx = null;
+  }
+}

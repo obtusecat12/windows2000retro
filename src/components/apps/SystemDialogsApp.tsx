@@ -358,10 +358,12 @@ export const RunDialogApp: React.FC<RunDialogAppProps> = ({ onLaunchApp, onClose
       winver: { appId: 'about' },
       royalhawaii: { appId: 'royal-hawaii' },
       palmbath: { appId: 'palm-bath' },
+      tikipool: { appId: 'tiki-pool' },
+      tikilagoon: { appId: 'tiki-pool' },
     };
     const match = map[clean];
     if (!match) {
-      setErrorMsg(`Windows 找不到文件 '${cmd}'。可尝试 notepad、calc、royalhawaii、palmbath、cmd、winver。`);
+      setErrorMsg(`Windows 找不到文件 '${cmd}'。可尝试 notepad、calc、royalhawaii、palmbath、tikipool、cmd、winver。`);
       return;
     }
     onLaunchApp(match.appId, match.payload);

@@ -59,6 +59,7 @@ import {
 } from './components/apps/TrayDialogsApp';
 import { RoyalHawaiiApp } from './components/apps/RoyalHawaiiApp';
 import { PalmBathApp } from './components/apps/PalmBathApp';
+import { TikiPoolApp } from './components/apps/TikiPoolApp';
 import { ImagingApp } from './components/apps/ImagingApp';
 import { MediaPlayerApp } from './components/apps/MediaPlayerApp';
 import { CrtGlassOverlay, CrtOpticsSvgDefs } from './components/os/CrtOpticsOverlay';
@@ -289,10 +290,21 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
   'palm-bath': {
     title: '棕榈浴场',
     icon: 'palm-bath',
-    width: 660,
-    height: 486,
-    minWidth: 460,
-    minHeight: 350,
+    width: 760,
+    height: 520,
+    minWidth: 480,
+    minHeight: 360,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+  },
+  'tiki-pool': {
+    title: '提基泳池',
+    icon: 'tiki-pool',
+    width: 720,
+    height: 520,
+    minWidth: 500,
+    minHeight: 380,
     resizable: true,
     maximizable: true,
     minimizable: true,
@@ -1281,6 +1293,15 @@ export default function App() {
       case 'palm-bath':
         return (
           <PalmBathApp
+            systemVolume={volume}
+            systemMuted={muted}
+            onUpdateTitle={(title) => updateWindowMeta(win.id, title)}
+            onClose={() => closeWindow(win.id)}
+          />
+        );
+      case 'tiki-pool':
+        return (
+          <TikiPoolApp
             systemVolume={volume}
             systemMuted={muted}
             onUpdateTitle={(title) => updateWindowMeta(win.id, title)}

@@ -1,46 +1,32 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-// Individual modular pixel-art architectural tile textures & vistas (ZERO whole-room AI diorama!)
-import wallMosaicUrl from '../../assets/images/bath_tex_wall_mosaic_1795185834618.jpg';
-import floorTeakUrl from '../../assets/images/bath_tex_floor_teak_1795185834501.jpg';
-import vistaSunnyUrl from '../../assets/images/bath_tex_vista_sunny_1795185835977.jpg';
-import vistaRainyUrl from '../../assets/images/bath_tex_vista_rainy_1795185835296.jpg';
-// Individual modular chroma-keyed isometric pixel-art props (each sorted by real 3D isometric depth!)
-import showerBrassUrl from '../../assets/images/bath_prop_shower_brass_1795185832574.jpg';
-import vanitySinkUrl from '../../assets/images/bath_prop_vanity_sink_1795185830741.jpg';
-import stoolWoodUrl from '../../assets/images/bath_prop_stool_wood_1795185832235.jpg';
-import bucketHinokiUrl from '../../assets/images/bath_prop_bucket_hinoki_1795186052669.jpg';
-import monsteraPotUrl from '../../assets/images/bath_prop_monstera_pot_1795186060741.jpg';
-import radioYellowUrl from '../../assets/images/bath_prop_radio_yellow_1795186052001.jpg';
-import lanternBrassUrl from '../../assets/images/bath_prop_lantern_brass_1795186048478.jpg';
-import duckyYellowUrl from '../../assets/images/bath_prop_ducky_yellow_1795186050346.jpg';
-import paintingWaveUrl from '../../assets/images/bath_prop_painting_wave_1795186048595.jpg';
-import bathCaddyUrl from '../../assets/images/bath_prop_bath_caddy_1795186061339.jpg';
-
+import * as THREE from 'three';
 import {
-  IsoProjectorConfig,
-  IsoPt2,
-  IsoSortableItem,
-  buildBayerDitherBackdrop,
-  buildDitherSteamSprite,
-  buildOrderedDitherGlowSprite,
-  drawPixelContactShadow,
-  drawSixFramePixelShowerWater,
-  drawSolidIsoQuad,
-  drawTexturedIsoQuad,
-  extractMagentaChromaSprite,
-  preparePixelTileTexture,
-  projectIso,
-  sortIsoRenderItems,
-} from '../../core/palmBathIsoEngine';
+  PALM_BATH_RADIOSITY_BOUNCES,
+  PalmBathAtmosphere,
+  PalmBathBakedMaps,
+  bakePalmBathLightMaps,
+  bakePalmBathLightMapsAsync,
+  buildSanctuaryPMREM,
+  disposePalmBathBakedMaps,
+} from '../../core/palmBathRadiosityBaker';
 import {
-  PalmBathState,
-  PalmWeatherMode,
-  RADIO_STATION_NAMES,
-  ShowerTempMode,
-  createInitialBathState,
-  cycleShowerMode,
-  stepBathSimulation,
-} from '../../core/palmBathSim';
+  PalmBathCameraPreset,
+  PalmBathInteractiveId,
+  PalmBathRuntimeState,
+  PalmBathSceneController,
+  buildPalmBathScene,
+} from '../../core/palmBathSceneBuilder';
+import {
+  PalmBathPostPipeline,
+  createPalmBathPostPipeline,
+} from '../../core/palmBathPostProcess';
+import {
+  PALM_BATH_TEXTURE_COUNT,
+  PalmBathTextureSet,
+  disposePalmBathTextures,
+  loadPalmBathTextures,
+} from '../../core/palmBathTextures';
+import { RADIO_STATION_NAMES } from '../../core/palmBathSim';
 import { BathhouseAudioEngine } from '../../core/retroAmbienceAudio';
 import { Win2kIcon } from '../icons/Win2kIcons';
 import { PixelCheckmark, PixelRadioDot } from '../icons/Win2kPixelGlyphs';
@@ -52,114 +38,62 @@ interface PalmBathAppProps {
   onClose: () => void;
 }
 
-type OpenMenuId = 'room' | 'weather' | 'help' | null;
+type OpenMenuId = 'room' | 'audio' | 'view' | 'help' | null;
 
-interface HitPolygon {
-  kind: 'window' | 'shower' | 'radio' | 'ducky';
-  points: IsoPt2[];
+interface LoadingState {
+  ready: boolean;
+  progressPct: number;
+  stageText: string;
+  error: string | null;
 }
 
-interface ModularBathAssets {
-  wallMosaicLeft: HTMLCanvasElement | null;
-  wallMosaicRight: HTMLCanvasElement | null;
-  floorMosaicWet: HTMLCanvasElement | null;
-  floorTeak: HTMLCanvasElement | null;
-  vistaSunny: HTMLCanvasElement | null;
-  vistaRainy: HTMLCanvasElement | null;
-  showerBrass: HTMLCanvasElement | null;
-  vanitySink: HTMLCanvasElement | null;
-  stoolWood: HTMLCanvasElement | null;
-  bucketHinoki: HTMLCanvasElement | null;
-  monsteraPot: HTMLCanvasElement | null;
-  radioYellow: HTMLCanvasElement | null;
-  lanternBrass: HTMLCanvasElement | null;
-  duckyYellow: HTMLCanvasElement | null;
-  paintingWave: HTMLCanvasElement | null;
-  bathCaddy: HTMLCanvasElement | null;
-}
+const ALL_INTERACTIVE_IDS: readonly PalmBathInteractiveId[] = [
+  'tub-faucet',
+  'sink-faucet',
+  'shutters',
+  'ducky',
+  'caddy',
+  'monstera',
+  'sconce',
+] as const;
 
-interface RenderQueueItem extends IsoSortableItem {
-  draw: (ctx: CanvasRenderingContext2D) => void;
-}
-
-function pointInPoly(px: number, py: number, pts: IsoPt2[]): boolean {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const xi = pts[i].x;
-    const yi = pts[i].y;
-    const xj = pts[j].x;
-    const yj = pts[j].y;
-    const intersect =
-      yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-6) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function drawPixelMusicNote(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
-  const ix = Math.round(x);
-  const iy = Math.round(y);
-  ctx.fillStyle = '#142429';
-  ctx.fillRect(ix + 1, iy + 4, 3, 2);
-  ctx.fillRect(ix + 3, iy + 1, 2, 4);
-  ctx.fillRect(ix + 4, iy + 1, 2, 2);
-  ctx.fillStyle = color;
-  ctx.fillRect(ix, iy + 3, 3, 2);
-  ctx.fillRect(ix + 2, iy, 1, 4);
-  ctx.fillRect(ix + 3, iy, 2, 1);
-}
-
-/**
- * Draws a single teak wooden louver shutter panel mapped strictly onto a left-wall isometric quad
- * (v0 -> v1 along left wall, z0 -> z1 vertically), guaranteeing 100% pixel-flush alignment with the window frame!
- */
-function drawLouverShutterLeaf(
-  ctx: CanvasRenderingContext2D,
-  cfg: IsoProjectorConfig,
-  uPlane: number,
-  v0: number,
-  v1: number,
-  z0: number,
-  z1: number,
-  isLit: boolean
-) {
-  const pTL = projectIso(uPlane, v0, z1, cfg);
-  const pTR = projectIso(uPlane, v1, z1, cfg);
-  const pBR = projectIso(uPlane, v1, z0, cfg);
-  const pBL = projectIso(uPlane, v0, z0, cfg);
-
-  // Outer solid oiled-teak shutter frame
-  drawSolidIsoQuad(ctx, [pTL, pTR, pBR, pBL], isLit ? '#8B5028' : '#733F1E', '#3A1D0B');
-
-  // Inner louvered recess panel
-  const insetV = (v1 - v0) * 0.13;
-  const insetZ = (z1 - z0) * 0.08;
-  const iTL = projectIso(uPlane, v0 + insetV, z1 - insetZ, cfg);
-  const iTR = projectIso(uPlane, v1 - insetV, z1 - insetZ, cfg);
-  const iBR = projectIso(uPlane, v1 - insetV, z0 + insetZ, cfg);
-  const iBL = projectIso(uPlane, v0 + insetV, z0 + insetZ, cfg);
-  drawSolidIsoQuad(ctx, [iTL, iTR, iBR, iBL], '#44220E');
-
-  // Crisp angled horizontal wooden louver slats strictly parallel to the 2:1 isometric wall slope
-  const slatCount = 10;
-  for (let i = 0; i < slatCount; i++) {
-    const t0 = (i + 0.08) / slatCount;
-    const t1 = (i + 0.64) / slatCount;
-    const szTop = z1 - insetZ - (z1 - z0 - 2 * insetZ) * t0;
-    const szBot = z1 - insetZ - (z1 - z0 - 2 * insetZ) * t1;
-    const sTL = projectIso(uPlane, v0 + insetV, szTop, cfg);
-    const sTR = projectIso(uPlane, v1 - insetV, szTop, cfg);
-    const sBR = projectIso(uPlane, v1 - insetV, szBot, cfg);
-    const sBL = projectIso(uPlane, v0 + insetV, szBot, cfg);
-
-    drawSolidIsoQuad(ctx, [sTL, sTR, sBR, sBL], isLit ? '#AB6939' : '#90542B');
-    // Subtle top bevel pixel highlight on each slat
-    ctx.strokeStyle = isLit ? '#CF8B53' : '#AF703E';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(sTL.x, sTL.y);
-    ctx.lineTo(sTR.x, sTR.y);
-    ctx.stroke();
+declare global {
+  interface Window {
+    __PALM_BATH_DEBUG__?: {
+      isReady: () => boolean;
+      setAtmosphere: (mode: PalmBathAtmosphere) => void;
+      setShuttersOpen: (open: boolean) => void;
+      setCandleOn: (on: boolean) => void;
+      setTubFlow: (on: boolean) => void;
+      setSinkFlow: (on: boolean) => void;
+      setGiInspect: (enabled: boolean) => void;
+      setHover: (id: PalmBathInteractiveId | null) => void;
+      triggerClick: (id: PalmBathInteractiveId) => void;
+      setCameraPreset: (preset: PalmBathCameraPreset) => void;
+      getInteractiveScreenCoords: () => Record<
+        PalmBathInteractiveId,
+        { x: number; y: number; visible: boolean }
+      >;
+      getStats: () => {
+        ready: boolean;
+        atmosphere: PalmBathAtmosphere;
+        shuttersOpen: boolean;
+        candleOn: boolean;
+        tubFlow: boolean;
+        sinkFlow: boolean;
+        giInspect: boolean;
+        hovered: PalmBathInteractiveId | null;
+        hoveredId: PalmBathInteractiveId | null;
+        loadedTextures: number;
+        textures: number;
+        bounces: number;
+        drawCalls: number;
+        triangles: number;
+        programs: number;
+        maxAnisotropy: number;
+        webglErrors: number;
+      };
+    };
   }
 }
 
@@ -169,1347 +103,625 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
   onUpdateTitle,
   onClose,
 }) => {
-  const displayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const assetsRef = useRef<ModularBathAssets>({
-    wallMosaicLeft: null,
-    wallMosaicRight: null,
-    floorMosaicWet: null,
-    floorTeak: null,
-    vistaSunny: null,
-    vistaRainy: null,
-    showerBrass: null,
-    vanitySink: null,
-    stoolWood: null,
-    bucketHinoki: null,
-    monsteraPot: null,
-    radioYellow: null,
-    lanternBrass: null,
-    duckyYellow: null,
-    paintingWave: null,
-    bathCaddy: null,
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const controllerRef = useRef<PalmBathSceneController | null>(null);
+  const postRef = useRef<PalmBathPostPipeline | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const texturesRef = useRef<PalmBathTextureSet | null>(null);
+  const bakedCacheRef = useRef<Map<string, PalmBathBakedMaps>>(new Map());
+  const pmremCacheRef = useRef<Map<string, THREE.WebGLRenderTarget>>(new Map());
+  const audioRef = useRef<BathhouseAudioEngine | null>(null);
+  const maxAnisoRef = useRef<number>(1);
+  const webglErrorsRef = useRef<number>(0);
+
+  const runtimeRef = useRef<PalmBathRuntimeState>({
+    atmosphere: 'rain',
+    shutterOpenTarget: 1,
+    tubFlowOn: true,
+    sinkFlowOn: true,
+    candleOn: true,
+    sconceOn: true,
+    duckyPulse: 0,
+    monsteraRustle: 0,
+    hoveredId: null,
+    giInspect: false,
   });
 
-  const rainBgRef = useRef<HTMLCanvasElement | null>(null);
-  const sunnyBgRef = useRef<HTMLCanvasElement | null>(null);
-  const lanternRainGlowRef = useRef<HTMLCanvasElement | null>(null);
-  const lanternSunGlowRef = useRef<HTMLCanvasElement | null>(null);
-  const steamSpritesRef = useRef<Map<string, HTMLCanvasElement>>(new Map());
-
-  const duckyBounceRef = useRef<number>(0);
-  const hitPolysRef = useRef<HitPolygon[]>([]);
-  const simRef = useRef<PalmBathState>(createInitialBathState());
-  const audioRef = useRef<BathhouseAudioEngine | null>(null);
-  const onUpdateTitleRef = useRef(onUpdateTitle);
-  onUpdateTitleRef.current = onUpdateTitle;
+  const [loading, setLoading] = useState<LoadingState>({
+    ready: false,
+    progressPct: 0,
+    stageText: '正在初始化热带浴场渲染引擎...',
+    error: null,
+  });
 
   const [openMenu, setOpenMenu] = useState<OpenMenuId>(null);
-  const [showGuideModal, setShowGuideModal] = useState(false);
+  const [showAboutModal, setShowAboutModal] = useState(false);
+  const [isHoveringInteractive, setIsHoveringInteractive] = useState(false);
+
+  // Menu-synced state (kept completely out of the viewport — ZERO viewport hint text!)
+  const [atmosphere, setAtmosphere] = useState<PalmBathAtmosphere>('rain');
+  const [shuttersOpen, setShuttersOpen] = useState(true);
+  const [tubFlowOn, setTubFlowOn] = useState(true);
+  const [sinkFlowOn, setSinkFlowOn] = useState(true);
+  const [candleOn, setCandleOn] = useState(true);
+  const [giInspect, setGiInspect] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [hoverHint, setHoverHint] = useState<string>('就绪');
+  const [radioOn, setRadioOn] = useState(false);
+  const [radioStation, setRadioStation] = useState(0);
 
-  const [hud, setHud] = useState(() => ({
-    showerMode: simRef.current.showerMode,
-    windowOpen: simRef.current.windowOpen,
-    weather: simRef.current.weather,
-    steamPct: Math.round(simRef.current.steamLevel),
-    waterTempC: simRef.current.waterTempC,
-    radioOn: simRef.current.radioOn,
-    radioStation: simRef.current.radioStation,
-  }));
+  const pushAudioSync = useCallback(
+    (overrides?: {
+      soundEnabled?: boolean;
+      atmosphere?: PalmBathAtmosphere;
+      shuttersOpen?: boolean;
+      tubFlowOn?: boolean;
+      sinkFlowOn?: boolean;
+      radioOn?: boolean;
+      radioStation?: number;
+    }) => {
+      const eng = audioRef.current;
+      if (!eng) return;
+      const se = overrides?.soundEnabled ?? soundEnabled;
+      const atmo = overrides?.atmosphere ?? runtimeRef.current.atmosphere;
+      const winOpen = overrides?.shuttersOpen ?? runtimeRef.current.shutterOpenTarget > 0.5;
+      const tf = overrides?.tubFlowOn ?? runtimeRef.current.tubFlowOn;
+      const sf = overrides?.sinkFlowOn ?? runtimeRef.current.sinkFlowOn;
+      const ro = overrides?.radioOn ?? radioOn;
+      const rs = overrides?.radioStation ?? radioStation;
 
-  const syncHudNow = useCallback(() => {
-    const s = simRef.current;
-    setHud({
-      showerMode: s.showerMode,
-      windowOpen: s.windowOpen,
-      weather: s.weather,
-      steamPct: Math.round(s.steamLevel),
-      waterTempC: s.waterTempC,
-      radioOn: s.radioOn,
-      radioStation: s.radioStation,
-    });
+      eng.syncEnvironment({
+        systemVolumePct: systemVolume,
+        systemMuted,
+        appSoundEnabled: se,
+        showerMode: tf || sf ? 'hot' : 'off',
+        tubFilling: tf,
+        windowOpen: winOpen,
+        weather: atmo,
+        radioOn: ro,
+        radioStation: rs,
+      });
+    },
+    [radioOn, radioStation, soundEnabled, systemMuted, systemVolume],
+  );
+
+  const applyRadiosityForCurrentState = useCallback(() => {
+    const ctrl = controllerRef.current;
+    const renderer = rendererRef.current;
+    if (!ctrl) return;
+    const st = runtimeRef.current;
+    const key = `${st.atmosphere}_${st.shutterOpenTarget > 0.5 ? 'open' : 'closed'}_${st.candleOn ? 'c1' : 'c0'}`;
+    let baked = bakedCacheRef.current.get(key);
+    if (!baked) {
+      baked = bakePalmBathLightMaps({
+        atmosphere: st.atmosphere,
+        shutterOpen: st.shutterOpenTarget,
+        candleOn: st.candleOn,
+        tubFlow: st.tubFlowOn ? 1 : 0.35,
+        sinkFlow: st.sinkFlowOn ? 1 : 0.35,
+      });
+      bakedCacheRef.current.set(key, baked);
+    }
+    ctrl.applyBakedMaps(baked);
+    if (renderer) {
+      let pmrem = pmremCacheRef.current.get(key);
+      if (!pmrem) {
+        pmrem = buildSanctuaryPMREM(renderer, baked);
+        pmremCacheRef.current.set(key, pmrem);
+      }
+      ctrl.scene.environment = pmrem.texture;
+    }
   }, []);
 
-  useEffect(() => {
-    onUpdateTitleRef.current?.('棕榈浴场');
+  const handleSetAtmosphere = useCallback(
+    (next: PalmBathAtmosphere) => {
+      runtimeRef.current.atmosphere = next;
+      setAtmosphere(next);
+      applyRadiosityForCurrentState();
+      pushAudioSync({ atmosphere: next });
+    },
+    [applyRadiosityForCurrentState, pushAudioSync],
+  );
+
+  const handleSetShutters = useCallback(
+    (open: boolean) => {
+      runtimeRef.current.shutterOpenTarget = open ? 1 : 0;
+      setShuttersOpen(open);
+      applyRadiosityForCurrentState();
+      pushAudioSync({ shuttersOpen: open });
+    },
+    [applyRadiosityForCurrentState, pushAudioSync],
+  );
+
+  const handleSetCandle = useCallback(
+    (on: boolean) => {
+      runtimeRef.current.candleOn = on;
+      setCandleOn(on);
+      applyRadiosityForCurrentState();
+    },
+    [applyRadiosityForCurrentState],
+  );
+
+  const handleSetTubFlow = useCallback(
+    (on: boolean) => {
+      runtimeRef.current.tubFlowOn = on;
+      setTubFlowOn(on);
+      pushAudioSync({ tubFlowOn: on });
+    },
+    [pushAudioSync],
+  );
+
+  const handleSetSinkFlow = useCallback(
+    (on: boolean) => {
+      runtimeRef.current.sinkFlowOn = on;
+      setSinkFlowOn(on);
+      pushAudioSync({ sinkFlowOn: on });
+    },
+    [pushAudioSync],
+  );
+
+  const handleSetGiInspect = useCallback((enabled: boolean) => {
+    runtimeRef.current.giInspect = enabled;
+    setGiInspect(enabled);
+    controllerRef.current?.setGiInspect(enabled);
   }, []);
 
-  // Load & extract ALL 14 modular individually-generated pixel assets cleanly!
+  const triggerInteractive = useCallback(
+    (id: PalmBathInteractiveId) => {
+      const st = runtimeRef.current;
+      if (id === 'tub-faucet') {
+        handleSetTubFlow(!st.tubFlowOn);
+        audioRef.current?.playSplash();
+      } else if (id === 'sink-faucet') {
+        handleSetSinkFlow(!st.sinkFlowOn);
+        audioRef.current?.playSplash();
+      } else if (id === 'shutters') {
+        handleSetShutters(!(st.shutterOpenTarget > 0.5));
+      } else if (id === 'ducky') {
+        st.duckyPulse = 1.0;
+        audioRef.current?.playSplash();
+      } else if (id === 'caddy') {
+        handleSetCandle(!st.candleOn);
+      } else if (id === 'monstera') {
+        st.monsteraRustle = 1.0;
+        audioRef.current?.playSplash();
+      } else if (id === 'sconce') {
+        st.sconceOn = st.sconceOn === false;
+      }
+    },
+    [handleSetCandle, handleSetShutters, handleSetSinkFlow, handleSetTubFlow],
+  );
+
+  // Sync window title cleanly
   useEffect(() => {
-    const engine = new BathhouseAudioEngine();
-    audioRef.current = engine;
+    onUpdateTitle?.('棕榈浴场');
+  }, [onUpdateTitle]);
 
-    lanternRainGlowRef.current = buildOrderedDitherGlowSprite(40, 36, '#FFD97A', 0.65);
-    lanternSunGlowRef.current = buildOrderedDitherGlowSprite(24, 22, '#FFE8A6', 0.34);
+  // Keep audio synced when system volume/mute changes
+  useEffect(() => {
+    pushAudioSync();
+  }, [pushAudioSync]);
 
-    let cancelled = false;
-    const loadImg = (url: string, onReady: (img: HTMLImageElement) => void) => {
-      const img = new Image();
-      img.onload = () => {
-        if (!cancelled) onReady(img);
+  // Core WebGL2 + Genuine Async Preloader + 12-Bounce Radiosity + Vintage Optics Pipeline Lifecycle
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const abortCtrl = new AbortController();
+    let rafId = 0;
+    let disposed = false;
+
+    const audio = new BathhouseAudioEngine();
+    audioRef.current = audio;
+
+    let renderer: THREE.WebGLRenderer | null = null;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        alpha: false,
+        preserveDrawingBuffer: false,
+      });
+    } catch (err) {
+      setLoading({
+        ready: false,
+        progressPct: 0,
+        stageText: '无法初始化 WebGL 渲染上下文',
+        error: err instanceof Error ? err.message : 'WebGL 不可用',
+      });
+      return () => {
+        audio.dispose();
+        audioRef.current = null;
       };
-      img.src = url;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.setAttribute('data-testid', 'palm-bath-canvas');
+
+    const initialW = Math.max(320, container.clientWidth);
+    const initialH = Math.max(220, container.clientHeight);
+    renderer.setSize(initialW, initialH, false);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    maxAnisoRef.current = maxAniso;
+
+    const bootAsync = async () => {
+      try {
+        // Phase 1 (0 -> 64%): Genuinely decode & GPU-upload ALL 67 PBR textures before showing a single frame
+        setLoading({
+          ready: false,
+          progressPct: 4,
+          stageText: `正在载入写实 PBR 贴图 (0 / ${PALM_BATH_TEXTURE_COUNT})...`,
+          error: null,
+        });
+
+        const textures = await loadPalmBathTextures(
+          maxAniso,
+          (loaded, total, label) => {
+            if (disposed || abortCtrl.signal.aborted) return;
+            const pct = Math.round(4 + (loaded / total) * 60);
+            setLoading({
+              ready: false,
+              progressPct: pct,
+              stageText: `正在载入写实 PBR 材质 (${loaded}/${total}): ${label}`,
+              error: null,
+            });
+          },
+          abortCtrl.signal,
+          renderer,
+        );
+        if (disposed || abortCtrl.signal.aborted) {
+          disposePalmBathTextures(textures);
+          return;
+        }
+        texturesRef.current = textures;
+
+        // Phase 2 (64 -> 86%): Chunked async 12-bounce linear HDR diffuse radiosity + PMREM envMap
+        setLoading({
+          ready: false,
+          progressPct: 66,
+          stageText: `正在执行 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度光能烘焙...`,
+          error: null,
+        });
+
+        const initialBaked = await bakePalmBathLightMapsAsync(
+          {
+            atmosphere: runtimeRef.current.atmosphere,
+            shutterOpen: runtimeRef.current.shutterOpenTarget,
+            candleOn: runtimeRef.current.candleOn,
+            tubFlow: 1,
+            sinkFlow: 1,
+          },
+          96,
+          (p) => {
+            if (disposed || abortCtrl.signal.aborted) return;
+            setLoading({
+              ready: false,
+              progressPct: Math.round(66 + p * 20),
+              stageText: `正在执行 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度光能烘焙 (${Math.round(p * 100)}%)...`,
+              error: null,
+            });
+          },
+          abortCtrl.signal,
+        );
+        if (disposed || abortCtrl.signal.aborted) {
+          disposePalmBathBakedMaps(initialBaked);
+          return;
+        }
+
+        const initKey = `${runtimeRef.current.atmosphere}_open_c1`;
+        bakedCacheRef.current.set(initKey, initialBaked);
+        const initPmrem = buildSanctuaryPMREM(renderer, initialBaked);
+        pmremCacheRef.current.set(initKey, initPmrem);
+
+        setLoading({
+          ready: false,
+          progressPct: 88,
+          stageText: '正在构建中点透视场景、体积雾与早 2000 光学后处理管线...',
+          error: null,
+        });
+        await new Promise((r) => window.setTimeout(r, 60));
+        if (disposed || abortCtrl.signal.aborted) return;
+
+        // Phase 3 (88 -> 100%): Build 3D sanctuary, attach PMREM, build post pipeline, compile & warm up 2 frames
+        const controller = buildPalmBathScene(textures, initialBaked);
+        controller.scene.environment = initPmrem.texture;
+        controllerRef.current = controller;
+
+        const w = Math.max(320, container.clientWidth);
+        const h = Math.max(220, container.clientHeight);
+        controller.camera.aspect = w / h;
+        controller.camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+
+        const post = createPalmBathPostPipeline(renderer, controller.scene, controller.camera, w, h);
+        postRef.current = post;
+
+        // Pre-compile all shaders and render warm-up frames while Win2K loader stays opaque!
+        controller.update(0.016, 0.4, runtimeRef.current);
+        renderer.compile(controller.scene, controller.camera);
+        post.update({
+          time: 0.4,
+          atmosphere: runtimeRef.current.atmosphere,
+          shutterOpen: runtimeRef.current.shutterOpenTarget,
+          giInspect: runtimeRef.current.giInspect,
+        });
+        post.render();
+
+        setLoading({
+          ready: false,
+          progressPct: 100,
+          stageText: `所有 ${PALM_BATH_TEXTURE_COUNT} 张 PBR 材质与 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射烘焙已就绪`,
+          error: null,
+        });
+
+        // Two animation frames of warm-up so the first revealed pixel is 100% settled (zero dark flash)
+        for (let wf = 0; wf < 2; wf++) {
+          await new Promise<void>((resolve) => {
+            window.requestAnimationFrame(() => {
+              if (!disposed && postRef.current && controllerRef.current) {
+                const t = 0.42 + wf * 0.016;
+                controllerRef.current.update(0.016, t, runtimeRef.current);
+                postRef.current.update({
+                  time: t,
+                  atmosphere: runtimeRef.current.atmosphere,
+                  shutterOpen: runtimeRef.current.shutterOpenTarget,
+                  giInspect: runtimeRef.current.giInspect,
+                });
+                postRef.current.render();
+              }
+              resolve();
+            });
+          });
+          if (disposed || abortCtrl.signal.aborted) return;
+        }
+
+        const glErr = renderer.getContext().getError();
+        if (glErr !== 0) webglErrorsRef.current += 1;
+
+        setLoading({
+          ready: true,
+          progressPct: 100,
+          stageText: '就绪',
+          error: null,
+        });
+
+        // Start continuous animation loop
+        let lastTime = performance.now();
+        const startTime = lastTime;
+
+        const tick = (now: number) => {
+          if (disposed) return;
+          rafId = window.requestAnimationFrame(tick);
+          const dt = Math.min(0.05, (now - lastTime) / 1000);
+          lastTime = now;
+          const elapsed = (now - startTime) / 1000 + 0.45;
+
+          if (runtimeRef.current.duckyPulse > 0) {
+            runtimeRef.current.duckyPulse = Math.max(0, runtimeRef.current.duckyPulse - dt * 0.85);
+          }
+          if (runtimeRef.current.monsteraRustle > 0) {
+            runtimeRef.current.monsteraRustle = Math.max(0, runtimeRef.current.monsteraRustle - dt * 0.95);
+          }
+
+          controller.update(dt, elapsed, runtimeRef.current);
+          post.update({
+            time: elapsed,
+            atmosphere: runtimeRef.current.atmosphere,
+            shutterOpen: runtimeRef.current.shutterOpenTarget,
+            giInspect: runtimeRef.current.giInspect,
+          });
+          post.render();
+        };
+        rafId = window.requestAnimationFrame(tick);
+      } catch (err) {
+        if (disposed || abortCtrl.signal.aborted) return;
+        setLoading({
+          ready: false,
+          progressPct: 0,
+          stageText: '加载浴场资源失败',
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     };
 
-    // 1. Architectural Seamless Pixel Textures & Vistas
-    loadImg(wallMosaicUrl, (img) => {
-      assetsRef.current.wallMosaicLeft = preparePixelTileTexture(img, 64, 64, {
-        r: 0.96,
-        g: 1.0,
-        b: 1.02,
-      });
-      assetsRef.current.wallMosaicRight = preparePixelTileTexture(img, 64, 64, {
-        r: 0.88,
-        g: 0.92,
-        b: 0.94,
-      });
-      assetsRef.current.floorMosaicWet = preparePixelTileTexture(img, 64, 64, {
-        r: 0.8,
-        g: 0.93,
-        b: 0.98,
-      });
-    });
-    loadImg(floorTeakUrl, (img) => {
-      assetsRef.current.floorTeak = preparePixelTileTexture(img, 64, 64, {
-        r: 1.0,
-        g: 0.96,
-        b: 0.9,
-      });
-    });
-    loadImg(vistaSunnyUrl, (img) => {
-      assetsRef.current.vistaSunny = preparePixelTileTexture(img, 88, 72);
-    });
-    loadImg(vistaRainyUrl, (img) => {
-      assetsRef.current.vistaRainy = preparePixelTileTexture(img, 88, 72);
-    });
+    void bootAsync();
 
-    // 2. Individually Generated Magenta-Keyed Isometric Prop Sprites
-    loadImg(showerBrassUrl, (img) => {
-      assetsRef.current.showerBrass = extractMagentaChromaSprite(img, {
-        targetW: 48,
-        targetH: 76,
-      });
+    // Responsive resize observer keeping strict central one-point perspective crisp on window resize
+    const resizeObs = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(320, Math.floor(entry.contentRect.width));
+        const h = Math.max(220, Math.floor(entry.contentRect.height));
+        if (rendererRef.current && controllerRef.current) {
+          rendererRef.current.setSize(w, h, false);
+          controllerRef.current.camera.aspect = w / h;
+          controllerRef.current.camera.updateProjectionMatrix();
+          postRef.current?.resize(w, h, rendererRef.current.getPixelRatio());
+        }
+      }
     });
-    loadImg(vanitySinkUrl, (img) => {
-      assetsRef.current.vanitySink = extractMagentaChromaSprite(img, {
-        targetW: 66,
-        targetH: 66,
-      });
-    });
-    loadImg(stoolWoodUrl, (img) => {
-      assetsRef.current.stoolWood = extractMagentaChromaSprite(img, {
-        targetW: 34,
-        targetH: 34,
-      });
-    });
-    loadImg(bucketHinokiUrl, (img) => {
-      assetsRef.current.bucketHinoki = extractMagentaChromaSprite(img, {
-        targetW: 28,
-        targetH: 28,
-      });
-    });
-    loadImg(monsteraPotUrl, (img) => {
-      assetsRef.current.monsteraPot = extractMagentaChromaSprite(img, {
-        targetW: 48,
-        targetH: 60,
-      });
-    });
-    loadImg(radioYellowUrl, (img) => {
-      assetsRef.current.radioYellow = extractMagentaChromaSprite(img, {
-        targetW: 17,
-        targetH: 17,
-      });
-    });
-    loadImg(lanternBrassUrl, (img) => {
-      assetsRef.current.lanternBrass = extractMagentaChromaSprite(img, {
-        targetW: 24,
-        targetH: 32,
-      });
-    });
-    loadImg(duckyYellowUrl, (img) => {
-      assetsRef.current.duckyYellow = extractMagentaChromaSprite(img, {
-        targetW: 16,
-        targetH: 16,
-      });
-    });
-    loadImg(paintingWaveUrl, (img) => {
-      // Flip horizontally so top edge slopes down-right at exact 2:1 isometric right-wall angle!
-      assetsRef.current.paintingWave = extractMagentaChromaSprite(img, {
-        targetW: 34,
-        targetH: 36,
-        flipX: true,
-      });
-    });
-    loadImg(bathCaddyUrl, (img) => {
-      // Flip horizontally so tray spans exact diagonal cleanly inside left-wall soaking tub rims!
-      assetsRef.current.bathCaddy = extractMagentaChromaSprite(img, {
-        targetW: 58,
-        targetH: 36,
-        flipX: true,
-      });
-    });
+    resizeObs.observe(container);
 
     return () => {
-      cancelled = true;
-      engine.dispose();
+      disposed = true;
+      abortCtrl.abort();
+      if (rafId) window.cancelAnimationFrame(rafId);
+      resizeObs.disconnect();
+
+      postRef.current?.dispose();
+      postRef.current = null;
+
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+
+      for (const rt of pmremCacheRef.current.values()) {
+        rt.dispose();
+      }
+      pmremCacheRef.current.clear();
+
+      for (const maps of bakedCacheRef.current.values()) {
+        disposePalmBathBakedMaps(maps);
+      }
+      bakedCacheRef.current.clear();
+
+      disposePalmBathTextures(texturesRef.current);
+      texturesRef.current = null;
+
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+
+      audio.dispose();
       audioRef.current = null;
     };
   }, []);
 
-  const pushAudioSync = useCallback(
-    (nextSoundEnabled = soundEnabled) => {
-      const s = simRef.current;
-      audioRef.current?.syncEnvironment({
-        systemVolumePct: systemVolume,
-        systemMuted,
-        appSoundEnabled: nextSoundEnabled,
-        showerMode: s.showerMode,
-        tubFilling: false,
-        windowOpen: s.windowOpen,
-        weather: s.weather,
-        radioOn: s.radioOn,
-        radioStation: s.radioStation,
-      });
-    },
-    [soundEnabled, systemMuted, systemVolume]
-  );
-
+  // Expose deterministic inspection API for automated WebGL verification
   useEffect(() => {
-    pushAudioSync();
+    window.__PALM_BATH_DEBUG__ = {
+      isReady: () => loading.ready,
+      setAtmosphere: (mode) => handleSetAtmosphere(mode),
+      setShuttersOpen: (open) => handleSetShutters(open),
+      setCandleOn: (on) => handleSetCandle(on),
+      setTubFlow: (on) => handleSetTubFlow(on),
+      setSinkFlow: (on) => handleSetSinkFlow(on),
+      setGiInspect: (enabled) => handleSetGiInspect(enabled),
+      setHover: (id) => {
+        runtimeRef.current.hoveredId = id;
+        setIsHoveringInteractive(id !== null);
+      },
+      triggerClick: (id) => triggerInteractive(id),
+      setCameraPreset: (preset) => {
+        controllerRef.current?.setCameraPreset(preset);
+      },
+      getInteractiveScreenCoords: () => {
+        const out = {} as Record<PalmBathInteractiveId, { x: number; y: number; visible: boolean }>;
+        const ctrl = controllerRef.current;
+        const host = mountRef.current;
+        const rect = host?.getBoundingClientRect();
+        for (const id of ALL_INTERACTIVE_IDS) {
+          if (!ctrl || !rect || rect.width <= 0 || rect.height <= 0) {
+            out[id] = { x: 0, y: 0, visible: false };
+            continue;
+          }
+          const worldPos = ctrl.getInteractiveAnchorWorld(id);
+          const ndc = worldPos.clone().project(ctrl.camera);
+          const visible = ndc.z >= -1 && ndc.z <= 1 && Math.abs(ndc.x) <= 1 && Math.abs(ndc.y) <= 1;
+          out[id] = {
+            x: rect.left + (ndc.x * 0.5 + 0.5) * rect.width,
+            y: rect.top + (-ndc.y * 0.5 + 0.5) * rect.height,
+            visible,
+          };
+        }
+        return out;
+      },
+      getStats: () => {
+        const r = rendererRef.current;
+        return {
+          ready: loading.ready,
+          atmosphere: runtimeRef.current.atmosphere,
+          shuttersOpen: runtimeRef.current.shutterOpenTarget > 0.5,
+          candleOn: runtimeRef.current.candleOn,
+          tubFlow: runtimeRef.current.tubFlowOn,
+          sinkFlow: runtimeRef.current.sinkFlowOn,
+          giInspect: runtimeRef.current.giInspect,
+          hovered: runtimeRef.current.hoveredId,
+          hoveredId: runtimeRef.current.hoveredId,
+          loadedTextures: texturesRef.current ? PALM_BATH_TEXTURE_COUNT : 0,
+          textures: PALM_BATH_TEXTURE_COUNT,
+          bounces: PALM_BATH_RADIOSITY_BOUNCES,
+          drawCalls: r?.info.render.calls ?? 0,
+          triangles: r?.info.render.triangles ?? 0,
+          programs: r?.info.programs?.length ?? 0,
+          maxAnisotropy: maxAnisoRef.current,
+          webglErrors: webglErrorsRef.current,
+        };
+      },
+    };
+    return () => {
+      delete window.__PALM_BATH_DEBUG__;
+    };
   }, [
-    hud.radioOn,
-    hud.radioStation,
-    hud.showerMode,
-    hud.weather,
-    hud.windowOpen,
-    pushAudioSync,
+    handleSetAtmosphere,
+    handleSetCandle,
+    handleSetGiInspect,
+    handleSetShutters,
+    handleSetSinkFlow,
+    handleSetTubFlow,
+    loading.ready,
+    triggerInteractive,
   ]);
 
-  const renderModularIsoScene = useCallback(() => {
-    const display = displayCanvasRef.current;
-    if (!display) return;
+  // Raycast helper for wordless hover highlight & click interaction (ZERO tooltips or text!)
+  const raycasterRef = useRef(new THREE.Raycaster());
+  const pointerNdcRef = useRef(new THREE.Vector2());
 
-    const cw = Math.max(240, display.clientWidth || 560);
-    const ch = Math.max(180, display.clientHeight || 340);
-    const bufW = 384;
-    const bufH = Math.max(248, Math.min(308, Math.round((bufW * ch) / cw)));
-
-    if (!offscreenCanvasRef.current) {
-      offscreenCanvasRef.current = document.createElement('canvas');
-    }
-    const off = offscreenCanvasRef.current;
-    if (off.width !== bufW || off.height !== bufH) {
-      off.width = bufW;
-      off.height = bufH;
-      // 16-bit Bayer 4x4 ordered-dithered retro pixel backdrops (NO smooth modern gradients!)
-      rainBgRef.current = buildBayerDitherBackdrop(bufW, bufH, [
-        [32, 52, 70],
-        [25, 42, 58],
-        [19, 34, 48],
-        [14, 25, 37],
-        [10, 18, 28],
-      ]);
-      sunnyBgRef.current = buildBayerDitherBackdrop(bufW, bufH, [
-        [44, 94, 114],
-        [35, 76, 94],
-        [27, 60, 77],
-        [20, 46, 61],
-        [15, 34, 47],
-      ]);
-    }
-    if (display.width !== bufW || display.height !== bufH) {
-      display.width = bufW;
-      display.height = bufH;
-    }
-
-    const ctx = off.getContext('2d');
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-
-    const s = simRef.current;
-    const a = assetsRef.current;
-    const isRain = s.weather === 'rain';
-
-    // Exact 2:1 isometric room scaling centered dynamically inside buffer
-    const tileW = Math.max(28, Math.min(34, Math.floor((bufH - 26) / 7.5) * 2));
-    const tileH = tileW * 0.5;
-    const cfg: IsoProjectorConfig = {
-      originX: Math.round(bufW * 0.5),
-      originY: Math.round(bufH * 0.415),
-      tileW,
-      tileH,
-      unitZ: tileH,
-    };
-    const P = (u: number, v: number, z = 0) => projectIso(u, v, z, cfg);
-
-    // =========================================================================
-    // LAYER 0: 16-BIT BAYER 4x4 ORDERED-DITHERED RETRO BACKDROP
-    // =========================================================================
-    const bgCanvas = isRain ? rainBgRef.current : sunnyBgRef.current;
-    if (bgCanvas) {
-      ctx.drawImage(bgCanvas, 0, 0);
-    } else {
-      ctx.fillStyle = isRain ? '#142230' : '#1E4759';
-      ctx.fillRect(0, 0, bufW, bufH);
-    }
-
-    if (isRain) {
-      ctx.fillStyle = 'rgba(160, 212, 238, 0.22)';
-      for (let i = 0; i < 24; i++) {
-        const rx = ((i * 39 + s.tickCount * 2) % (bufW + 24)) - 12;
-        const ry = (i * 27 + s.tickCount * 4) % bufH;
-        ctx.fillRect(rx, ry, 1, 4);
-      }
-    } else {
-      for (let i = 0; i < 16; i++) {
-        const sx = (i * 67 + 23) % bufW;
-        const sy = (i * 31 + 11) % Math.round(bufH * 0.55);
-        const blink = ((s.tickCount >> 3) + i) % 5 === 0;
-        ctx.fillStyle = blink ? '#FFF4C2' : '#7BC4D6';
-        ctx.fillRect(sx, sy, 1, 1);
-      }
-    }
-
-    // Subtle dark pixel drop shadow under the entire cutaway diorama base
-    const baseS = [P(0, 8, -0.52), P(8, 8, -0.52), P(8, 0, -0.52), P(0, 0, -0.52)];
-    drawSolidIsoQuad(
-      ctx,
-      [
-        { x: baseS[0].x - 2, y: baseS[0].y + 4 },
-        { x: baseS[1].x, y: baseS[1].y + 6 },
-        { x: baseS[2].x + 2, y: baseS[2].y + 4 },
-        { x: baseS[3].x, y: baseS[3].y + 2 },
-      ],
-      'rgba(5, 12, 20, 0.52)'
-    );
-
-    // =========================================================================
-    // LAYER 1: ARCHITECTURAL CUTAWAY FOUNDATION SLAB & FLOOR TILES (U:0..8, V:0..8)
-    // =========================================================================
-    // Cutaway oiled teak slab front-left & front-right faces
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 8, 0), P(8, 8, 0), P(8, 8, -0.52), P(0, 8, -0.52)],
-      '#5C3218',
-      '#2B1408'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(8, 8, 0), P(8, 0, 0), P(8, 0, -0.52), P(8, 8, -0.52)],
-      '#472511',
-      '#2B1408'
-    );
-
-    // Floor Wet Mosaic Area (u: 0..4.5, v: 0..8)
-    if (a.floorMosaicWet) {
-      drawTexturedIsoQuad(
-        ctx,
-        a.floorMosaicWet,
-        P(0, 0, 0),
-        P(4.5, 0, 0),
-        P(0, 8, 0),
-        1.7,
-        3.0,
-        isRain ? 'rgba(10, 26, 44, 0.16)' : 'rgba(255, 250, 224, 0.06)'
-      );
-    } else {
-      drawSolidIsoQuad(ctx, [P(0, 0, 0), P(4.5, 0, 0), P(4.5, 8, 0), P(0, 8, 0)], '#2E9CA6');
-    }
-
-    // Floor Warm Oiled Teak Dry Deck (u: 4.5..8, v: 0..8)
-    if (a.floorTeak) {
-      drawTexturedIsoQuad(
-        ctx,
-        a.floorTeak,
-        P(4.5, 0, 0),
-        P(8, 0, 0),
-        P(4.5, 8, 0),
-        1.4,
-        2.8,
-        isRain ? 'rgba(12, 22, 36, 0.12)' : undefined
-      );
-    } else {
-      drawSolidIsoQuad(ctx, [P(4.5, 0, 0), P(8, 0, 0), P(8, 8, 0), P(4.5, 8, 0)], '#9A5A2A');
-    }
-
-    // Teak transition trim strip between wet mosaic & dry deck
-    drawSolidIsoQuad(
-      ctx,
-      [P(4.44, 0, 0), P(4.58, 0, 0), P(4.58, 8, 0), P(4.44, 8, 0)],
-      '#6E3C1D'
-    );
-
-    // =========================================================================
-    // LAYER 2: LEFT & RIGHT MOSAIC WALLS + GOLDEN POLYNESIAN FRIEZE + CROWN BEAMS
-    // =========================================================================
-    const wallH = 5.25;
-    // Left Wall (u = 0, v: 0..8, z: 0..wallH)
-    if (a.wallMosaicLeft) {
-      drawTexturedIsoQuad(
-        ctx,
-        a.wallMosaicLeft,
-        P(0, 8, wallH),
-        P(0, 0, wallH),
-        P(0, 8, 0),
-        2.8,
-        1.8,
-        isRain ? 'rgba(14, 34, 54, 0.18)' : undefined
-      );
-    } else {
-      drawSolidIsoQuad(
-        ctx,
-        [P(0, 8, wallH), P(0, 0, wallH), P(0, 0, 0), P(0, 8, 0)],
-        '#36AAB4'
-      );
-    }
-
-    // Right Wall (v = 0, u: 0..8, z: 0..wallH):
-    // Left half (u: 0..4.5) is aqua mosaic shower bay; right half (u: 4.5..8) is warm tropical plaster vanity alcove!
-    if (a.wallMosaicRight) {
-      drawTexturedIsoQuad(
-        ctx,
-        a.wallMosaicRight,
-        P(0, 0, wallH),
-        P(4.6, 0, wallH),
-        P(0, 0, 0),
-        1.65,
-        1.8,
-        isRain ? 'rgba(10, 26, 44, 0.22)' : 'rgba(10, 26, 44, 0.08)'
-      );
-    } else {
-      drawSolidIsoQuad(
-        ctx,
-        [P(0, 0, wallH), P(4.6, 0, wallH), P(4.6, 0, 0), P(0, 0, 0)],
-        '#2A8F99'
-      );
-    }
-
-    // Warm sunlit coral-sand stucco alcove behind vanity & wall lantern (u: 4.6..8)
-    drawSolidIsoQuad(
-      ctx,
-      [P(4.6, 0, wallH), P(8, 0, wallH), P(8, 0, 0), P(4.6, 0, 0)],
-      isRain ? '#D49A6E' : '#E8B68A'
-    );
-    // Vertical oiled teak wood divider pillar between shower mosaic bay and vanity alcove
-    drawSolidIsoQuad(
-      ctx,
-      [P(4.48, 0, wallH), P(4.74, 0, wallH), P(4.74, 0, 0), P(4.48, 0, 0)],
-      '#6E3D1E',
-      '#3B1E0D'
-    );
-
-    // Polynesian Golden Wave Mosaic Frieze Strip on Left Wall & Shower Right Wall (z: 1.95..2.28)
-    const drawFrieze = (pts: IsoPt2[]) => {
-      drawSolidIsoQuad(ctx, pts, '#D8A24A', '#6A4716');
-      ctx.strokeStyle = '#FFF0A8';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y + 1);
-      ctx.lineTo(pts[1].x, pts[1].y + 1);
-      ctx.stroke();
-    };
-    drawFrieze([P(0, 8, 2.28), P(0, 0, 2.28), P(0, 0, 1.95), P(0, 8, 1.95)]);
-    drawFrieze([P(0, 0, 2.28), P(4.48, 0, 2.28), P(4.48, 0, 1.95), P(0, 0, 1.95)]);
-
-    // Baked Architectural Corner & Baseboard Ambient Occlusion Creases (zero flat SVG look!)
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 0.35, wallH), P(0, 0, wallH), P(0, 0, 0), P(0, 0.35, 0)],
-      'rgba(8, 24, 34, 0.24)'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 0, wallH), P(0.38, 0, wallH), P(0.38, 0, 0), P(0, 0, 0)],
-      'rgba(8, 24, 34, 0.28)'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 8, 0.35), P(0, 0, 0.35), P(0, 0, 0), P(0, 8, 0)],
-      'rgba(8, 24, 34, 0.2)'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 0, 0.35), P(8, 0, 0.35), P(8, 0, 0), P(0, 0, 0)],
-      'rgba(8, 24, 34, 0.22)'
-    );
-
-    // Cutaway Teak Wall Thickness & Top Crown Beams (3D Isometric Architecture!)
-    const wallT = 0.32;
-    // Left wall outer thickness strip (v = 8)
-    drawSolidIsoQuad(
-      ctx,
-      [P(-wallT, 8, wallH + 0.26), P(0, 8, wallH + 0.26), P(0, 8, -0.52), P(-wallT, 8, -0.52)],
-      '#6E3E1F',
-      '#2B1408'
-    );
-    // Right wall outer thickness strip (u = 8)
-    drawSolidIsoQuad(
-      ctx,
-      [P(8, 0, wallH + 0.26), P(8, -wallT, wallH + 0.26), P(8, -wallT, -0.52), P(8, 0, -0.52)],
-      '#582F15',
-      '#2B1408'
-    );
-    // Left top crown teak beam cap
-    drawSolidIsoQuad(
-      ctx,
-      [P(-wallT, 8, wallH + 0.26), P(-wallT, -wallT, wallH + 0.26), P(0, 0, wallH + 0.26), P(0, 8, wallH + 0.26)],
-      '#B5703C',
-      '#3B1D0B'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 8, wallH + 0.26), P(0, 0, wallH + 0.26), P(0, 0, wallH), P(0, 8, wallH)],
-      '#844A23',
-      '#3B1D0B'
-    );
-    // Right top crown teak beam cap
-    drawSolidIsoQuad(
-      ctx,
-      [P(-wallT, -wallT, wallH + 0.26), P(8, -wallT, wallH + 0.26), P(8, 0, wallH + 0.26), P(0, 0, wallH + 0.26)],
-      '#A56333',
-      '#3B1D0B'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, 0, wallH + 0.26), P(8, 0, wallH + 0.26), P(8, 0, wallH), P(0, 0, wallH)],
-      '#733F1D',
-      '#3B1D0B'
-    );
-
-    // =========================================================================
-    // LAYER 3: MATHEMATICALLY ALIGNED LEFT-WALL WINDOW + HINGED LOUVER SHUTTERS
-    // =========================================================================
-    // Window sits cleanly on Left Wall: v in [2.7..6.1], z in [2.35..4.55]
-    const wV0 = 2.7;
-    const wV1 = 6.1;
-    const wZ0 = 2.35;
-    const wZ1 = 4.55;
-    const wMidV = (wV0 + wV1) * 0.5;
-
-    // Outer thick teak casing trim around window
-    const framePadV = 0.22;
-    const framePadZ = 0.2;
-    const winOuterPts = [
-      P(0, wV1 + framePadV, wZ1 + framePadZ),
-      P(0, wV0 - framePadV, wZ1 + framePadZ),
-      P(0, wV0 - framePadV, wZ0 - framePadZ),
-      P(0, wV1 + framePadV, wZ0 - framePadZ),
-    ];
-    drawSolidIsoQuad(ctx, winOuterPts, '#7A4420', '#381B0A');
-
-    // Exact inner window cutout parallelogram (100% locked to vista clip AND shutter edges!)
-    const winTL = P(0, wV1, wZ1);
-    const winTR = P(0, wV0, wZ1);
-    const winBR = P(0, wV0, wZ0);
-    const winBL = P(0, wV1, wZ0);
-    const winInnerPts = [winTL, winTR, winBR, winBL];
-
-    // Step 3A: Draw Sea Vista STRICTLY clipped inside inner window opening!
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(winTL.x, winTL.y);
-    ctx.lineTo(winTR.x, winTR.y);
-    ctx.lineTo(winBR.x, winBR.y);
-    ctx.lineTo(winBL.x, winBL.y);
-    ctx.closePath();
-    ctx.clip();
-
-    const vistaTex = isRain ? a.vistaRainy : a.vistaSunny;
-    if (vistaTex) {
-      drawTexturedIsoQuad(ctx, vistaTex, winTL, winTR, winBL, 1, 1);
-    } else {
-      ctx.fillStyle = isRain ? '#1C3552' : '#4CC8E8';
-      ctx.fillRect(winTL.x - 4, winTR.y - 4, winTR.x - winTL.x + 8, winBL.y - winTR.y + 8);
-    }
-
-    // Live weather animation STRICTLY inside the window opening
-    if (isRain) {
-      const minX = winTL.x;
-      const spanW = winTR.x - winTL.x;
-      const minY = winTR.y;
-      const spanH = winBL.y - winTR.y;
-      for (const r of s.rainStreaks) {
-        const rx = Math.round(minX + r.x * spanW);
-        const ry = Math.round(minY + r.y * spanH);
-        const rLen = Math.max(4, Math.round(r.len * spanH * 0.85));
-        ctx.fillStyle = '#C2F0FF';
-        for (let k = 0; k < rLen; k++) {
-          ctx.fillRect(rx - (k >> 1), ry + k, 1, 1);
-        }
-      }
-    } else {
-      // Sparkling turquoise sea sun-glints inside the sunny window vista
-      ctx.fillStyle = '#FFF9D2';
-      for (let g = 0; g < 7; g++) {
-        const fracU = ((g * 0.17 + (s.tickCount >> 2) * 0.03) % 0.84) + 0.08;
-        const fracV = 0.56 + (g % 3) * 0.1;
-        const gx = Math.round(winTL.x + (winTR.x - winTL.x) * fracU);
-        const gy = Math.round(
-          winTL.y + (winTR.y - winTL.y) * fracU + (winBL.y - winTL.y) * fracV
-        );
-        ctx.fillRect(gx, gy, 3 + (g % 2), 1);
-      }
-    }
-    ctx.restore();
-
-    // 3D Recessed Teak Jamb Thickness along window right reveal & bottom sill
-    drawSolidIsoQuad(
-      ctx,
-      [P(0, wV0, wZ1), P(-0.24, wV0, wZ1), P(-0.24, wV0, wZ0), P(0, wV0, wZ0)],
-      '#582F15'
-    );
-    drawSolidIsoQuad(
-      ctx,
-      [P(-0.24, wV1, wZ0), P(-0.24, wV0, wZ0), P(0, wV0, wZ0), P(0, wV1, wZ0)],
-      '#9E6134',
-      '#4A260E'
-    );
-
-    // Step 3B: Hinged Louver Teak Shutters — 100% Pixel-Flush Closed OR Cleanly Swung Open!
-    if (!s.windowOpen) {
-      // Closed: left & right shutter leaves meet flush at wMidV with ZERO gap and ZERO orange leak!
-      drawLouverShutterLeaf(ctx, cfg, 0.02, wV0, wMidV, wZ0, wZ1, !isRain);
-      drawLouverShutterLeaf(ctx, cfg, 0.02, wMidV, wV1, wZ0, wZ1, !isRain);
-      // Center vertical stile + gleaming brass latch
-      const latchPt = P(0.03, wMidV, (wZ0 + wZ1) * 0.5);
-      ctx.fillStyle = '#3B1D0B';
-      ctx.fillRect(Math.round(latchPt.x) - 1, Math.round(latchPt.y) - 3, 3, 6);
-      ctx.fillStyle = '#F6CE52';
-      ctx.fillRect(Math.round(latchPt.x), Math.round(latchPt.y) - 2, 2, 4);
-    } else {
-      // Open: left leaf folds outward onto wall [wV1 .. wV1 + 1.0], right leaf folds onto [wV0 - 1.0 .. wV0]
-      drawLouverShutterLeaf(ctx, cfg, 0.04, wV0 - 0.95, wV0, wZ0, wZ1, !isRain);
-      drawLouverShutterLeaf(ctx, cfg, 0.04, wV1, wV1 + 0.95, wZ0, wZ1, !isRain);
-    }
-
-    // Recessed Tile Shampoo Niche on Left Wall (v in [0.65..1.55], z in [2.95..3.85])
-    const nTL = P(0, 1.55, 3.85);
-    const nTR = P(0, 0.65, 3.85);
-    const nBR = P(0, 0.65, 2.95);
-    const nBL = P(0, 1.55, 2.95);
-    drawSolidIsoQuad(ctx, [nTL, nTR, nBR, nBL], '#1B646D', '#104249');
-    drawSolidIsoQuad(
-      ctx,
-      [P(-0.18, 1.55, 2.95), P(-0.18, 0.65, 2.95), nBR, nBL],
-      '#46B6BE'
-    );
-    // Tiny pixel amber shampoo bottle & ivory spa soap resting on niche ledge
-    const bottleBase = P(0, 1.25, 3.02);
-    ctx.fillStyle = '#2B1508';
-    ctx.fillRect(Math.round(bottleBase.x) - 3, Math.round(bottleBase.y) - 10, 6, 10);
-    ctx.fillStyle = '#C96828';
-    ctx.fillRect(Math.round(bottleBase.x) - 2, Math.round(bottleBase.y) - 8, 4, 7);
-    ctx.fillStyle = '#F2C063';
-    ctx.fillRect(Math.round(bottleBase.x) - 1, Math.round(bottleBase.y) - 10, 2, 2);
-    const soapBase = P(0, 0.88, 3.04);
-    ctx.fillStyle = '#3B281E';
-    ctx.fillRect(Math.round(soapBase.x) - 3, Math.round(soapBase.y) - 4, 6, 4);
-    ctx.fillStyle = '#F7DEC2';
-    ctx.fillRect(Math.round(soapBase.x) - 2, Math.round(soapBase.y) - 3, 4, 2);
-
-    // =========================================================================
-    // LAYER 4: RIGHT-WALL MODULAR FIXTURES & BAKED WARM LANTERN RADIOSITY
-    // =========================================================================
-    // Warm flickering lantern radiosity bounce on the stucco vanity alcove wall
-    const lanternAnchor = P(5.32, 0.08, 3.35);
-    const lanternGlow = isRain ? lanternRainGlowRef.current : lanternSunGlowRef.current;
-    if (lanternGlow) {
-      const flicker =
-        0.86 + Math.sin(s.tickCount * 0.22) * 0.1 + Math.cos(s.tickCount * 0.37) * 0.05;
-      ctx.save();
-      ctx.globalAlpha = (isRain ? 0.64 : 0.32) * flicker;
-      ctx.drawImage(
-        lanternGlow,
-        Math.round(lanternAnchor.x - lanternGlow.width * 0.5),
-        Math.round(lanternAnchor.y - lanternGlow.height * 0.5)
-      );
-      ctx.restore();
-    }
-
-    // Framed Sunset Ocean Wave Painting (flipped flush onto right isometric wall!)
-    const paintAnchor = P(6.85, 0.06, 3.35);
-    if (a.paintingWave) {
-      ctx.drawImage(
-        a.paintingWave,
-        Math.round(paintAnchor.x - a.paintingWave.width * 0.5),
-        Math.round(paintAnchor.y - a.paintingWave.height * 0.5)
-      );
-    }
-
-    // Brass Wall Lantern Sconce Sprite
-    if (a.lanternBrass) {
-      ctx.drawImage(
-        a.lanternBrass,
-        Math.round(lanternAnchor.x - a.lanternBrass.width * 0.55),
-        Math.round(lanternAnchor.y - a.lanternBrass.height * 0.52)
-      );
-    }
-
-    // Antique Arched Brass Rain Shower Fixture mounted cleanly above the teak duckboard center
-    const showerWallMount = P(2.85, 0.14, 2.75);
-    let showerNozzlePx = P(2.05, 1.38, 3.62);
-    let showerHitPts: IsoPt2[] = [];
-    if (a.showerBrass) {
-      const sx = Math.round(showerWallMount.x - a.showerBrass.width * 0.74);
-      const sy = Math.round(showerWallMount.y - a.showerBrass.height * 0.58);
-      // Subtle baked wall drop shadow behind brass pipe so it stands crisply off the mosaic tiles
-      ctx.save();
-      ctx.globalAlpha = 0.28;
-      ctx.filter = 'brightness(0)';
-      ctx.drawImage(a.showerBrass, sx + 2, sy + 2);
-      ctx.restore();
-      ctx.drawImage(a.showerBrass, sx, sy);
-      // Exact measured showerhead underside disc position on the sprite (26% X, 34% Y)
-      showerNozzlePx = {
-        x: Math.round(sx + a.showerBrass.width * 0.26),
-        y: Math.round(sy + a.showerBrass.height * 0.34),
-      };
-      showerHitPts = [
-        { x: sx - 4, y: sy - 2 },
-        { x: sx + a.showerBrass.width + 4, y: sy - 2 },
-        { x: sx + a.showerBrass.width + 4, y: sy + a.showerBrass.height + 6 },
-        { x: sx - 4, y: sy + a.showerBrass.height + 6 },
-      ];
-    }
-
-    // =========================================================================
-    // LAYER 5: TRUE DEPTH-SORTED PAINTER'S ALGORITHM OBJECT QUEUE
-    // (Every tub layer, duckboard, 6-frame shower water, vanity, radio, bucket,
-    //  stool, and monstera is sorted strictly by isometric depth (u + v, priority)!)
-    // =========================================================================
-    const queue: RenderQueueItem[] = [];
-
-    // 5.1 Slatted Teak Shower Duckboard (u: 0.7..3.45, v: 0.45..2.35, z: 0.10)
-    const duckboardFloorCenter = P(2.05, 1.38, 0.1);
-    queue.push({
-      id: 'duckboard',
-      u: 2.05,
-      v: 1.38,
-      z: 0.05,
-      priority: -15,
-      draw: (c) => {
-        const du0 = 0.7;
-        const du1 = 3.45;
-        const dv0 = 0.45;
-        const dv1 = 2.35;
-        const dz = 0.1;
-        // Baked contact shadow under duckboard
-        drawSolidIsoQuad(
-          c,
-          [P(du0, dv1, 0), P(du1, dv1, 0), P(du1, dv0, 0), P(du0, dv0, 0)],
-          'rgba(6, 18, 26, 0.52)'
-        );
-        // Duckboard front-left & front-right thickness edges
-        drawSolidIsoQuad(
-          c,
-          [P(du0, dv1, dz), P(du1, dv1, dz), P(du1, dv1, 0), P(du0, dv1, 0)],
-          '#5E3217'
-        );
-        drawSolidIsoQuad(
-          c,
-          [P(du1, dv1, dz), P(du1, dv0, dz), P(du1, dv0, 0), P(du1, dv1, 0)],
-          '#47240F'
-        );
-        // Individual teak slats with crisp dark water-drainage slots
-        const slats = 7;
-        for (let k = 0; k < slats; k++) {
-          const sv0 = dv0 + (dv1 - dv0) * (k / slats);
-          const sv1 = dv0 + (dv1 - dv0) * ((k + 0.8) / slats);
-          const wetTint = s.showerMode !== 'off' && k >= 1 && k <= 5 ? '#874D24' : '#A26030';
-          drawSolidIsoQuad(
-            c,
-            [P(du0, sv0, dz), P(du1, sv0, dz), P(du1, sv1, dz), P(du0, sv1, dz)],
-            wetTint,
-            '#3F1E0C'
-          );
-          if (s.showerMode !== 'off' && k >= 2 && k <= 4) {
-            // Wet glistening sheen across center slats under rain shower
-            const gl0 = P(du0 + 0.45, (sv0 + sv1) * 0.5, dz);
-            const gl1 = P(du1 - 0.55, (sv0 + sv1) * 0.5, dz);
-            c.strokeStyle = 'rgba(186, 245, 255, 0.42)';
-            c.lineWidth = 1;
-            c.beginPath();
-            c.moveTo(gl0.x, gl0.y);
-            c.lineTo(gl1.x, gl1.y);
-            c.stroke();
-          }
-        }
-      },
-    });
-
-    // 5.2 Multi-Frame (6-Frame) Hand-Crafted Pixel Shower Water Stream & Splash
-    if (s.showerMode !== 'off') {
-      const mode = s.showerMode;
-      queue.push({
-        id: 'shower-water',
-        u: 2.05,
-        v: 1.38,
-        z: 1.8,
-        priority: 4,
-        draw: (c) => {
-          const frameIdx = Math.floor(s.tickCount / 2) % 6;
-          drawSixFramePixelShowerWater(
-            c,
-            showerNozzlePx.x,
-            showerNozzlePx.y,
-            duckboardFloorCenter.y,
-            frameIdx,
-            mode
-          );
-        },
-      });
-    }
-
-    // 5.3 Sunken Mosaic Soaking Tub — SPLIT INTO 5 TRUE DEPTH-SORTED LAYERS!
-    // Footprint: u in [0.18..3.08], v in [2.65..6.85], height z in [0..1.22], wall rim thickness = 0.34
-    const tU0 = 0.18;
-    const tU1 = 3.08;
-    const tV0 = 2.65;
-    const tV1 = 6.85;
-    const tH = 1.22;
-    const tRim = 0.34;
-    const waterZ = 0.96;
-
-    // Tub Layer 1: Inner back-left & back-right ceramic mosaic cavity walls
-    queue.push({
-      id: 'tub-back-inner',
-      u: 1.65,
-      v: 4.75,
-      z: 0.4,
-      priority: -12,
-      draw: (c) => {
-        // Baked floor shadow around soaking tub base
-        drawPixelContactShadow(c, P(1.8, 5.2, 0).x, P(1.8, 5.2, 0).y + 4, 44, 22, 0.38);
-
-        // Top back-left rim & back-right rim behind the water
-        drawSolidIsoQuad(
-          c,
-          [P(tU0, tV1, tH), P(tU0, tV0, tH), P(tU0 + tRim, tV0, tH), P(tU0 + tRim, tV1, tH)],
-          '#62D4D8',
-          '#1D5E66'
-        );
-        drawSolidIsoQuad(
-          c,
-          [P(tU0, tV0, tH), P(tU1, tV0, tH), P(tU1, tV0 + tRim, tH), P(tU0, tV0 + tRim, tH)],
-          '#55C6CC',
-          '#1D5E66'
-        );
-        // Inner wet basin walls descending down to water level
-        drawSolidIsoQuad(
-          c,
-          [
-            P(tU0 + tRim, tV1 - tRim, tH),
-            P(tU0 + tRim, tV0 + tRim, tH),
-            P(tU0 + tRim, tV0 + tRim, waterZ - 0.15),
-            P(tU0 + tRim, tV1 - tRim, waterZ - 0.15),
-          ],
-          '#278994'
-        );
-        drawSolidIsoQuad(
-          c,
-          [
-            P(tU0 + tRim, tV0 + tRim, tH),
-            P(tU1 - tRim, tV0 + tRim, tH),
-            P(tU1 - tRim, tV0 + tRim, waterZ - 0.15),
-            P(tU0 + tRim, tV0 + tRim, waterZ - 0.15),
-          ],
-          '#1D737F'
-        );
-      },
-    });
-
-    // Tub Layer 2: Dynamic Shimmering Turquoise Tub Water Surface (nested inside cavity!)
-    queue.push({
-      id: 'tub-water',
-      u: 1.65,
-      v: 4.75,
-      z: waterZ,
-      priority: -6,
-      draw: (c) => {
-        const wPts = [
-          P(tU0 + tRim, tV0 + tRim, waterZ),
-          P(tU1 - tRim, tV0 + tRim, waterZ),
-          P(tU1 - tRim, tV1 - tRim, waterZ),
-          P(tU0 + tRim, tV1 - tRim, waterZ),
-        ];
-        drawSolidIsoQuad(c, wPts, isRain ? '#3BB5C8' : '#4FD2E0');
-
-        // Animated pixel caustic glints & gentle surface wave ripples clipped inside tub water
-        c.save();
-        c.beginPath();
-        c.moveTo(wPts[0].x, wPts[0].y);
-        for (let i = 1; i < wPts.length; i++) c.lineTo(wPts[i].x, wPts[i].y);
-        c.closePath();
-        c.clip();
-
-        for (let i = 0; i < 8; i++) {
-          const waveShift = ((s.tickCount >> 2) + i * 5) % 20;
-          const uPos = tU0 + tRim + 0.2 + ((i * 0.43 + waveShift * 0.04) % (tU1 - tU0 - 2 * tRim - 0.4));
-          const vPos = tV0 + tRim + 0.35 + ((i * 0.67) % (tV1 - tV0 - 2 * tRim - 0.6));
-          const gp = P(uPos, vPos, waterZ);
-          c.fillStyle = i % 2 === 0 ? 'rgba(225, 254, 255, 0.8)' : 'rgba(138, 242, 248, 0.62)';
-          c.fillRect(Math.round(gp.x) - 2, Math.round(gp.y), 4 + (i % 3), 1);
-        }
-
-        // Expanding ripple ring around the rubber ducky when clicked!
-        if (duckyBounceRef.current > 0.04) {
-          const dp = P(1.62, 5.45, waterZ);
-          const expand = (1 - duckyBounceRef.current) * 14 + 4;
-          c.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-          c.lineWidth = 1;
-          c.beginPath();
-          c.moveTo(dp.x, dp.y - expand * 0.5);
-          c.lineTo(dp.x + expand, dp.y);
-          c.lineTo(dp.x, dp.y + expand * 0.5);
-          c.lineTo(dp.x - expand, dp.y);
-          c.closePath();
-          c.stroke();
-        }
-        c.restore();
-      },
-    });
-
-    // Tub Layer 3: Floating Modular AI Pixel Rubber Ducky inside Tub Water (clickable!)
-    const duckyCenter = P(1.62, 5.45, waterZ);
-    const duckyHitPts: IsoPt2[] = [
-      { x: duckyCenter.x - 10, y: duckyCenter.y - 14 },
-      { x: duckyCenter.x + 10, y: duckyCenter.y - 14 },
-      { x: duckyCenter.x + 10, y: duckyCenter.y + 6 },
-      { x: duckyCenter.x - 10, y: duckyCenter.y + 6 },
-    ];
-    queue.push({
-      id: 'tub-ducky',
-      u: 1.65,
-      v: 4.75,
-      z: waterZ + 0.2,
-      priority: -2,
-      draw: (c) => {
-        const bob =
-          Math.sin(s.tickCount * 0.16) * 1.1 - Math.sin(duckyBounceRef.current * Math.PI) * 3.5;
-        // Tiny dark teal reflection beneath floating ducky
-        c.fillStyle = 'rgba(16, 78, 92, 0.52)';
-        c.fillRect(Math.round(duckyCenter.x) - 5, Math.round(duckyCenter.y) + 1, 10, 3);
-        if (a.duckyYellow) {
-          c.drawImage(
-            a.duckyYellow,
-            Math.round(duckyCenter.x - a.duckyYellow.width * 0.5),
-            Math.round(duckyCenter.y - a.duckyYellow.height * 0.78 + bob)
-          );
-        }
-      },
-    });
-
-    // Tub Layer 4: Modular AI Pixel Bamboo Bath Caddy Spanning Across Tub Rims!
-    queue.push({
-      id: 'tub-caddy',
-      u: 1.65,
-      v: 4.75,
-      z: tH + 0.08,
-      priority: 2,
-      draw: (c) => {
-        const cp = P(1.64, 3.92, tH + 0.04);
-        if (a.bathCaddy) {
-          // Soft shadow cast onto tub water below caddy
-          drawSolidIsoQuad(
-            c,
-            [
-              P(tU0 + tRim, 3.62, waterZ),
-              P(tU1 - tRim, 3.62, waterZ),
-              P(tU1 - tRim, 4.32, waterZ),
-              P(tU0 + tRim, 4.32, waterZ),
-            ],
-            'rgba(10, 52, 66, 0.34)'
-          );
-          c.drawImage(
-            a.bathCaddy,
-            Math.round(cp.x - a.bathCaddy.width * 0.5),
-            Math.round(cp.y - a.bathCaddy.height * 0.56)
-          );
-        }
-      },
-    });
-
-    // Tub Layer 5: Front-Left & Front-Right Outer Glazed Mosaic Walls & Rim Cap (TRUE FOREGROUND OCCLUSION!)
-    queue.push({
-      id: 'tub-front-mask',
-      u: 1.65,
-      v: 4.75,
-      z: tH,
-      priority: 9,
-      draw: (c) => {
-        // Front-left outer mosaic face (v = tV1, u: tU0..tU1, z: 0..tH)
-        if (a.wallMosaicLeft) {
-          drawTexturedIsoQuad(
-            c,
-            a.wallMosaicLeft,
-            P(tU0, tV1, tH),
-            P(tU1, tV1, tH),
-            P(tU0, tV1, 0),
-            1.25,
-            0.55,
-            'rgba(10, 42, 54, 0.1)'
-          );
-        } else {
-          drawSolidIsoQuad(
-            c,
-            [P(tU0, tV1, tH), P(tU1, tV1, tH), P(tU1, tV1, 0), P(tU0, tV1, 0)],
-            '#38B2BA'
-          );
-        }
-        // Front-right outer mosaic face (u = tU1, v: tV0..tV1, z: 0..tH)
-        if (a.wallMosaicRight) {
-          drawTexturedIsoQuad(
-            c,
-            a.wallMosaicRight,
-            P(tU1, tV1, tH),
-            P(tU1, tV0, tH),
-            P(tU1, tV1, 0),
-            1.65,
-            0.55,
-            'rgba(8, 30, 44, 0.24)'
-          );
-        } else {
-          drawSolidIsoQuad(
-            c,
-            [P(tU1, tV1, tH), P(tU1, tV0, tH), P(tU1, tV0, 0), P(tU1, tV1, 0)],
-            '#248692'
-          );
-        }
-        // Front top tiled rim caps sealing the tub cleanly over the water edge
-        drawSolidIsoQuad(
-          c,
-          [P(tU0, tV1, tH), P(tU1, tV1, tH), P(tU1, tV1 - tRim, tH), P(tU0, tV1 - tRim, tH)],
-          '#6ADDE0',
-          '#1A5C66'
-        );
-        drawSolidIsoQuad(
-          c,
-          [P(tU1 - tRim, tV1, tH), P(tU1, tV1, tH), P(tU1, tV0, tH), P(tU1 - tRim, tV0, tH)],
-          '#52C4CA',
-          '#1A5C66'
-        );
-      },
-    });
-
-    // 5.4 Modular Teak Louvered Vanity Cabinet + White Ceramic Vessel Sink (u: 6.15, v: 1.25)
-    queue.push({
-      id: 'vanity-sink',
-      u: 6.15,
-      v: 1.25,
-      z: 0,
-      priority: 0,
-      draw: (c) => {
-        const vp = P(6.15, 1.35, 0);
-        drawPixelContactShadow(c, vp.x, vp.y - 2, 28, 13, 0.48);
-        if (a.vanitySink) {
-          c.drawImage(
-            a.vanitySink,
-            Math.round(vp.x - a.vanitySink.width * 0.5),
-            Math.round(vp.y - a.vanitySink.height * 0.86)
-          );
-        }
-      },
-    });
-
-    // 5.5 Modular Yellow Waterproof Shower Radio — seated squarely on the flat teak vanity countertop
-    // beside the ceramic vessel sink, well right of the brass wall lantern so notes float into clear air!
-    const radioAnchor = P(6.95, 1.24, 1.88);
-    const radioHitPts: IsoPt2[] = [
-      { x: radioAnchor.x - 12, y: radioAnchor.y - 16 },
-      { x: radioAnchor.x + 12, y: radioAnchor.y - 16 },
-      { x: radioAnchor.x + 12, y: radioAnchor.y + 6 },
-      { x: radioAnchor.x - 12, y: radioAnchor.y + 6 },
-    ];
-    queue.push({
-      id: 'radio-yellow',
-      u: 6.95,
-      v: 1.24,
-      z: 1.88,
-      priority: 8,
-      draw: (c) => {
-        drawPixelContactShadow(c, radioAnchor.x, radioAnchor.y + 1, 7, 3, 0.38);
-        if (a.radioYellow) {
-          c.drawImage(
-            a.radioYellow,
-            Math.round(radioAnchor.x - a.radioYellow.width * 0.5),
-            Math.round(radioAnchor.y - a.radioYellow.height * 0.82)
-          );
-        }
-      },
-    });
-
-    // 5.6 Modular Hinoki Wooden Spa Bucket with Copper Hoops (u: 3.95, v: 4.85)
-    queue.push({
-      id: 'bucket-hinoki',
-      u: 3.95,
-      v: 4.85,
-      z: 0,
-      priority: 0,
-      draw: (c) => {
-        const bp = P(3.95, 4.85, 0);
-        // Subtle wet water puddle glistening on mosaic tiles beside bucket
-        c.fillStyle = 'rgba(130, 232, 245, 0.42)';
-        c.fillRect(Math.round(bp.x) - 10, Math.round(bp.y) + 2, 18, 4);
-        c.fillRect(Math.round(bp.x) - 6, Math.round(bp.y) + 5, 11, 2);
-        drawPixelContactShadow(c, bp.x, bp.y + 1, 13, 6, 0.48);
-        if (a.bucketHinoki) {
-          c.drawImage(
-            a.bucketHinoki,
-            Math.round(bp.x - a.bucketHinoki.width * 0.5),
-            Math.round(bp.y - a.bucketHinoki.height * 0.82)
-          );
-        }
-      },
-    });
-
-    // 5.7 Modular Cedar 2-Step Bath Stool in front of soaking tub (u: 3.55, v: 6.55)
-    queue.push({
-      id: 'stool-wood',
-      u: 3.55,
-      v: 6.55,
-      z: 0,
-      priority: 0,
-      draw: (c) => {
-        const sp = P(3.55, 6.55, 0);
-        drawPixelContactShadow(c, sp.x, sp.y + 1, 15, 7, 0.5);
-        if (a.stoolWood) {
-          c.drawImage(
-            a.stoolWood,
-            Math.round(sp.x - a.stoolWood.width * 0.5),
-            Math.round(sp.y - a.stoolWood.height * 0.84)
-          );
-        }
-      },
-    });
-
-    // 5.8 Modular Foreground Potted Tropical Monstera Plant (u: 6.35, v: 6.45)
-    queue.push({
-      id: 'monstera-pot',
-      u: 6.35,
-      v: 6.45,
-      z: 0,
-      priority: 2,
-      draw: (c) => {
-        const mp = P(6.35, 6.45, 0);
-        drawPixelContactShadow(c, mp.x, mp.y + 1, 15, 7, 0.52);
-        if (a.monsteraPot) {
-          c.drawImage(
-            a.monsteraPot,
-            Math.round(mp.x - a.monsteraPot.width * 0.5),
-            Math.round(mp.y - a.monsteraPot.height * 0.88)
-          );
-        }
-      },
-    });
-
-    // Execute Strict Isometric Painter's Order Render Queue!
-    const sortedQueue = sortIsoRenderItems(queue);
-    for (const item of sortedQueue) {
-      item.draw(ctx);
-    }
-
-    // =========================================================================
-    // LAYER 6: BAKED WINDOW SUNBEAM / RAINLIGHT SHAFT, BAYER STEAM & RADIO NOTES
-    // =========================================================================
-    if (s.windowOpen) {
-      // Diagonal light shaft pouring from open left-wall sea window onto the soaking tub!
-      ctx.save();
-      ctx.fillStyle = isRain
-        ? 'rgba(136, 206, 240, 0.10)'
-        : 'rgba(255, 244, 186, 0.16)';
-      const beamPts = [winTL, winTR, P(3.3, wV0 + 0.6, 0.4), P(3.3, wV1 + 0.3, 0.4)];
-      ctx.beginPath();
-      ctx.moveTo(beamPts[0].x, beamPts[0].y);
-      for (let i = 1; i < beamPts.length; i++) ctx.lineTo(beamPts[i].x, beamPts[i].y);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Rising Bayer-Dithered Hot-Water Steam Puffs drifting gracefully above shower & tub
-    if (s.steamPuffs.length > 0 && (s.showerMode === 'hot' || s.steamLevel > 30)) {
-      for (const puff of s.steamPuffs) {
-        const rad = Math.max(4, Math.min(9, Math.round(puff.radius)));
-        const dense = puff.alpha > 0.22;
-        const key = `${rad}-${dense ? 1 : 0}`;
-        let stSprite = steamSpritesRef.current.get(key);
-        if (!stSprite) {
-          stSprite = buildDitherSteamSprite(rad, dense);
-          steamSpritesRef.current.set(key, stSprite);
-        }
-        const fracZ = Math.max(0, Math.min(1, (puff.z - 0.35) / 4.2));
-        const driftX = (puff.u - 6.3) * 14 - fracZ * (s.windowOpen ? 22 : 5);
-        const px = Math.round(showerNozzlePx.x + driftX);
-        const py = Math.round(
-          duckboardFloorCenter.y - 6 - fracZ * (duckboardFloorCenter.y - showerNozzlePx.y + 16)
-        );
-        ctx.save();
-        ctx.globalAlpha = Math.min(0.62, puff.alpha * 1.35);
-        ctx.drawImage(stSprite, px - rad, py - rad);
-        ctx.restore();
-      }
-    }
-
-    // Floating Pixel Eighth-Notes Rising from Yellow Radio into Clear Right-Side Air (ZERO Lantern Overlap!)
-    if (s.radioOn) {
-      const noteColors = ['#FFE854', '#70F5FF', '#FF99C8'];
-      for (const n of s.radioNotes) {
-        const rise = Math.max(0, (n.z - 1.85) * 16);
-        const swayX = Math.sin((s.tickCount + n.life) * 0.14) * 4 + 4;
-        drawPixelMusicNote(
-          ctx,
-          radioAnchor.x + swayX,
-          radioAnchor.y - 16 - rise,
-          noteColors[n.hueIdx % noteColors.length]
-        );
-      }
-    }
-
-    // Update exact interactive hitboxes
-    hitPolysRef.current = [
-      { kind: 'radio', points: radioHitPts },
-      { kind: 'ducky', points: duckyHitPts },
-      { kind: 'shower', points: showerHitPts },
-      { kind: 'window', points: winOuterPts },
-    ];
-
-    // Present crisp nearest-neighbor pixel buffer onto display canvas
-    const dCtx = display.getContext('2d');
-    if (dCtx) {
-      dCtx.imageSmoothingEnabled = false;
-      dCtx.clearRect(0, 0, display.width, display.height);
-      dCtx.drawImage(off, 0, 0);
-    }
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    let timer = 0;
-    let hudTick = 0;
-
-    const loop = () => {
-      if (!alive) return;
-      stepBathSimulation(simRef.current);
-      if (duckyBounceRef.current > 0) {
-        duckyBounceRef.current = Math.max(0, duckyBounceRef.current - 0.08);
-      }
-      renderModularIsoScene();
-      hudTick += 1;
-      if (hudTick % 7 === 0) {
-        syncHudNow();
-      }
-      timer = window.setTimeout(loop, 80);
-    };
-
-    renderModularIsoScene();
-    timer = window.setTimeout(loop, 80);
-
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [renderModularIsoScene, syncHudNow]);
-
-  const toBufferCoords = (ev: React.MouseEvent<HTMLCanvasElement>): IsoPt2 | null => {
-    const canvas = displayCanvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
+  const pickInteractiveAt = useCallback((ev: React.MouseEvent<HTMLDivElement>): PalmBathInteractiveId | null => {
+    const ctrl = controllerRef.current;
+    const host = mountRef.current;
+    if (!ctrl || !host) return null;
+    const rect = host.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      x: ((ev.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((ev.clientY - rect.top) / rect.height) * canvas.height,
-    };
-  };
-
-  const hitTest = (pt: IsoPt2): HitPolygon['kind'] | null => {
-    for (const poly of hitPolysRef.current) {
-      if (poly.points.length >= 3 && pointInPoly(pt.x, pt.y, poly.points)) {
-        return poly.kind;
-      }
+    pointerNdcRef.current.set(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycasterRef.current.setFromCamera(pointerNdcRef.current, ctrl.camera);
+    const hits = raycasterRef.current.intersectObjects(ctrl.interactiveMeshes, false);
+    for (const hit of hits) {
+      const id = hit.object.userData?.interactiveId as PalmBathInteractiveId | undefined;
+      if (id) return id;
     }
     return null;
-  };
+  }, []);
 
-  const handleCycleShower = () => {
-    simRef.current.showerMode = cycleShowerMode(simRef.current.showerMode);
-    audioRef.current?.playSplash();
-    syncHudNow();
-  };
+  const handleViewportMove = useCallback(
+    (ev: React.MouseEvent<HTMLDivElement>) => {
+      if (!loading.ready) return;
+      const hitId = pickInteractiveAt(ev);
+      if (runtimeRef.current.hoveredId !== hitId) {
+        runtimeRef.current.hoveredId = hitId;
+        setIsHoveringInteractive(hitId !== null);
+      }
+    },
+    [loading.ready, pickInteractiveAt],
+  );
 
-  const handleToggleWindow = () => {
-    simRef.current.windowOpen = !simRef.current.windowOpen;
-    syncHudNow();
-  };
+  const handleViewportLeave = useCallback(() => {
+    runtimeRef.current.hoveredId = null;
+    setIsHoveringInteractive(false);
+  }, []);
 
-  const handleToggleWeather = () => {
-    simRef.current.weather = simRef.current.weather === 'rain' ? 'sunny' : 'rain';
-    syncHudNow();
-  };
+  const handleViewportClick = useCallback(
+    (ev: React.MouseEvent<HTMLDivElement>) => {
+      if (!loading.ready) return;
+      const hitId = pickInteractiveAt(ev);
+      if (hitId) {
+        triggerInteractive(hitId);
+      }
+    },
+    [loading.ready, pickInteractiveAt, triggerInteractive],
+  );
 
-  const handleToggleRadio = () => {
-    const s = simRef.current;
-    if (!s.radioOn) {
-      s.radioOn = true;
-    } else if (s.radioStation < RADIO_STATION_NAMES.length - 1) {
-      s.radioStation += 1;
-    } else {
-      s.radioOn = false;
-      s.radioStation = 0;
-    }
-    syncHudNow();
-  };
-
-  const handlePokeDucky = () => {
-    duckyBounceRef.current = 1.0;
-    audioRef.current?.playSplash();
-  };
-
-  const handleCanvasClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
-    const pt = toBufferCoords(ev);
-    if (!pt) return;
-    const kind = hitTest(pt);
-    if (kind === 'window') {
-      handleToggleWindow();
-    } else if (kind === 'shower') {
-      handleCycleShower();
-    } else if (kind === 'radio') {
-      handleToggleRadio();
-    } else if (kind === 'ducky') {
-      handlePokeDucky();
-    }
-  };
-
-  const handleCanvasMove = (ev: React.MouseEvent<HTMLCanvasElement>) => {
-    const pt = toBufferCoords(ev);
-    if (!pt) return;
-    const kind = hitTest(pt);
-    if (kind === 'window') {
-      setHoverHint('百叶窗');
-    } else if (kind === 'shower') {
-      setHoverHint('花洒');
-    } else if (kind === 'radio') {
-      setHoverHint('收音机');
-    } else if (kind === 'ducky') {
-      setHoverHint('小黄鸭');
-    } else {
-      setHoverHint('就绪');
-    }
-  };
-
-  const showerLabel =
-    hud.showerMode === 'hot'
-      ? '花洒: 热水'
-      : hud.showerMode === 'cold'
-        ? '花洒: 冷水'
-        : '花洒: 关';
+  // Classic Win2K segmented progress bar blocks (18 segments)
+  const totalBlocks = 18;
+  const filledBlocks = Math.round((loading.progressPct / 100) * totalBlocks);
 
   return (
     <div
       className="flex flex-col w-full h-full bg-[#D4D0C8] select-none relative text-[11px]"
       onClick={() => openMenu && setOpenMenu(null)}
     >
-      {/* Classic Win2K Menu Bar */}
+      {/* Classic Minimal Win2K Top Menu Bar (NO viewport text prompts or hover hint bars!) */}
       <div className="h-[20px] flex items-center px-1 border-b border-[#808080] bg-[#D4D0C8] gap-0.5 shrink-0 z-20">
         <div className="relative">
           <button
@@ -1525,36 +737,75 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
             浴室(<u>R</u>)
           </button>
           {openMenu === 'room' && (
-            <div className="absolute left-0 top-full w-[170px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
-              {(['hot', 'cold', 'off'] as ShowerTempMode[]).map((mode) => (
+            <div className="absolute left-0 top-full w-[178px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
+              {(['rain', 'sunny'] as PalmBathAtmosphere[]).map((mode) => (
                 <button
                   key={mode}
                   type="button"
                   className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
                   onClick={() => {
-                    simRef.current.showerMode = mode;
-                    syncHudNow();
+                    handleSetAtmosphere(mode);
                     setOpenMenu(null);
                   }}
                 >
                   <span className="w-3 inline-flex items-center justify-center">
-                    {hud.showerMode === mode && <PixelRadioDot />}
+                    {atmosphere === mode && <PixelRadioDot />}
                   </span>
-                  <span>
-                    {mode === 'hot' ? '热水 (43°C)' : mode === 'cold' ? '冷水 (21°C)' : '关闭花洒'}
-                  </span>
+                  <span>{mode === 'rain' ? '雨林细雨雾气' : '晴日雨林林光'}</span>
                 </button>
               ))}
               <div className="my-0.5 border-t border-[#808080] border-b border-white" />
               <button
                 type="button"
-                className="w-full text-left px-5 py-1 hover:bg-[#0A246A] hover:text-white"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
                 onClick={() => {
-                  handleToggleWindow();
+                  handleSetShutters(!shuttersOpen);
                   setOpenMenu(null);
                 }}
               >
-                {hud.windowOpen ? '合上百叶窗' : '推开百叶窗'}
+                <span className="w-3 inline-flex items-center justify-center">
+                  {shuttersOpen && <PixelCheckmark />}
+                </span>
+                <span>开启百叶窗</span>
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
+                onClick={() => {
+                  triggerInteractive('tub-faucet');
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="w-3 inline-flex items-center justify-center">
+                  {tubFlowOn && <PixelCheckmark />}
+                </span>
+                <span>浴缸雕花黄铜龙头</span>
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
+                onClick={() => {
+                  triggerInteractive('sink-faucet');
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="w-3 inline-flex items-center justify-center">
+                  {sinkFlowOn && <PixelCheckmark />}
+                </span>
+                <span>洗手台涌泉龙头</span>
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
+                onClick={() => {
+                  triggerInteractive('caddy');
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="w-3 inline-flex items-center justify-center">
+                  {candleOn && <PixelCheckmark />}
+                </span>
+                <span>搁板香薰烛光</span>
               </button>
               <div className="my-0.5 border-t border-[#808080] border-b border-white" />
               <button
@@ -1572,36 +823,32 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
           <button
             type="button"
             className={`px-2 py-0.5 ${
-              openMenu === 'weather'
-                ? 'bg-[#0A246A] text-white'
-                : 'hover:bg-[#0A246A] hover:text-white'
+              openMenu === 'audio' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
             }`}
             onClick={(e) => {
               e.stopPropagation();
-              setOpenMenu(openMenu === 'weather' ? null : 'weather');
+              setOpenMenu(openMenu === 'audio' ? null : 'audio');
             }}
           >
-            天气与电台(<u>W</u>)
+            音频(<u>A</u>)
           </button>
-          {openMenu === 'weather' && (
-            <div className="absolute left-0 top-full w-[170px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
-              {(['rain', 'sunny'] as PalmWeatherMode[]).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
-                  onClick={() => {
-                    simRef.current.weather = w;
-                    syncHudNow();
-                    setOpenMenu(null);
-                  }}
-                >
-                  <span className="w-3 inline-flex items-center justify-center">
-                    {hud.weather === w && <PixelRadioDot />}
-                  </span>
-                  <span>{w === 'rain' ? '雨夜' : '晴日'}</span>
-                </button>
-              ))}
+          {openMenu === 'audio' && (
+            <div className="absolute left-0 top-full w-[176px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
+              <button
+                type="button"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
+                onClick={() => {
+                  const next = !soundEnabled;
+                  setSoundEnabled(next);
+                  pushAudioSync({ soundEnabled: next });
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="w-3 inline-flex items-center justify-center">
+                  {soundEnabled && <PixelCheckmark />}
+                </span>
+                <span>环境水声与雨声</span>
+              </button>
               <div className="my-0.5 border-t border-[#808080] border-b border-white" />
               {RADIO_STATION_NAMES.map((name, idx) => (
                 <button
@@ -1609,14 +856,14 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                   type="button"
                   className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
                   onClick={() => {
-                    simRef.current.radioOn = true;
-                    simRef.current.radioStation = idx;
-                    syncHudNow();
+                    setRadioOn(true);
+                    setRadioStation(idx);
+                    pushAudioSync({ radioOn: true, radioStation: idx });
                     setOpenMenu(null);
                   }}
                 >
                   <span className="w-3 inline-flex items-center justify-center">
-                    {hud.radioOn && hud.radioStation === idx && <PixelRadioDot />}
+                    {radioOn && radioStation === idx && <PixelRadioDot />}
                   </span>
                   <span>{name}</span>
                 </button>
@@ -1625,31 +872,60 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 type="button"
                 className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
                 onClick={() => {
-                  simRef.current.radioOn = false;
-                  syncHudNow();
+                  setRadioOn(false);
+                  pushAudioSync({ radioOn: false });
                   setOpenMenu(null);
                 }}
               >
                 <span className="w-3 inline-flex items-center justify-center">
-                  {!hud.radioOn && <PixelRadioDot />}
+                  {!radioOn && <PixelRadioDot />}
                 </span>
-                <span>关闭收音机</span>
+                <span>关闭电台</span>
               </button>
-              <div className="my-0.5 border-t border-[#808080] border-b border-white" />
+            </div>
+          )}
+        </div>
+
+        <div className="relative">
+          <button
+            type="button"
+            className={`px-2 py-0.5 ${
+              openMenu === 'view' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
+            }`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpenMenu(openMenu === 'view' ? null : 'view');
+            }}
+          >
+            视图(<u>V</u>)
+          </button>
+          {openMenu === 'view' && (
+            <div className="absolute left-0 top-full w-[210px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
               <button
                 type="button"
                 className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
                 onClick={() => {
-                  const next = !soundEnabled;
-                  setSoundEnabled(next);
-                  pushAudioSync(next);
+                  handleSetGiInspect(false);
                   setOpenMenu(null);
                 }}
               >
                 <span className="w-3 inline-flex items-center justify-center">
-                  {soundEnabled && <PixelCheckmark />}
+                  {!giInspect && <PixelRadioDot />}
                 </span>
-                <span>音效</span>
+                <span>写实渲染 (12次烘焙 + 体积雾)</span>
+              </button>
+              <button
+                type="button"
+                className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
+                onClick={() => {
+                  handleSetGiInspect(true);
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="w-3 inline-flex items-center justify-center">
+                  {giInspect && <PixelRadioDot />}
+                </span>
+                <span>12次漫反射烘焙光照通道</span>
               </button>
             </div>
           )}
@@ -1674,7 +950,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 type="button"
                 className="w-full text-left px-3 py-1 hover:bg-[#0A246A] hover:text-white"
                 onClick={() => {
-                  setShowGuideModal(true);
+                  setShowAboutModal(true);
                   setOpenMenu(null);
                 }}
               >
@@ -1685,85 +961,82 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         </div>
       </div>
 
-      {/* Main Modular 2.5D Depth-Sorted Isometric Pixel Bathhouse Viewport */}
+      {/* Pure Full-Bleed One-Point Perspective 3D Sanctuary Viewport (NO text hints, NO floating labels!) */}
       <div className="flex-1 min-h-0 p-1 flex flex-col">
-        <div className="flex-1 min-h-[210px] win2k-sunken bg-[#111E2B] relative overflow-hidden">
-          <canvas
-            ref={displayCanvasRef}
-            data-testid="palm-bath-canvas"
-            className="w-full h-full block cursor-pointer"
-            style={{ imageRendering: 'pixelated' }}
-            onClick={handleCanvasClick}
-            onMouseMove={handleCanvasMove}
+        <div
+          className="flex-1 min-h-[220px] win2k-sunken bg-[#0B2017] relative overflow-hidden"
+          style={{ cursor: isHoveringInteractive ? 'pointer' : 'default' }}
+          onMouseMove={handleViewportMove}
+          onMouseLeave={handleViewportLeave}
+          onClick={handleViewportClick}
+        >
+          {/* Three.js WebGL Mount — kept invisible until ALL 22 textures & 12-bounce GI lightmaps are 100% ready! */}
+          <div
+            ref={mountRef}
+            className={`w-full h-full transition-opacity duration-300 ${
+              loading.ready ? 'opacity-100' : 'opacity-0'
+            }`}
           />
+
+          {/* Genuine Windows 2000 Loading State Overlay — stays up until EVERY texture & lightmap is rendered */}
+          {!loading.ready && (
+            <div
+              data-testid="palm-bath-loader"
+              className="absolute inset-0 z-30 flex items-center justify-center bg-[#0C2218]"
+            >
+              <div className="win2k-window bg-[#D4D0C8] w-[316px] p-1 shadow-md">
+                <div className="win2k-titlebar-active h-[20px] px-2 flex items-center gap-1.5 text-white font-bold">
+                  <Win2kIcon kind="palm-bath" size={16} />
+                  <span>正在载入 棕榈浴场</span>
+                </div>
+                <div className="p-3 space-y-2.5 text-[#000000]">
+                  <div className="flex items-center gap-3">
+                    <Win2kIcon kind="palm-bath" size={32} />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold">棕榈浴场 3D 写实光能版</div>
+                      <div className="text-[#404040] truncate mt-0.5">{loading.stageText}</div>
+                    </div>
+                  </div>
+
+                  {/* Classic Win2K Sunken Segmented Progress Bar */}
+                  <div className="win2k-sunken bg-[#FFFFFF] h-[18px] p-[2px] flex items-center gap-[2px]">
+                    {Array.from({ length: totalBlocks }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className={`h-full flex-1 ${
+                          idx < filledBlocks ? 'bg-[#0A246A]' : 'bg-transparent'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10px] text-[#404040]">
+                    <span>
+                      材质 {PALM_BATH_TEXTURE_COUNT} 张 · {PALM_BATH_RADIOSITY_BOUNCES} 次漫反射烘焙
+                    </span>
+                    <span className="font-mono font-bold text-[#000000]">{loading.progressPct}%</span>
+                  </div>
+
+                  {loading.error && (
+                    <div className="win2k-sunken bg-[#FFF4F4] text-[#8B0000] p-1.5 text-[10px]">
+                      {loading.error}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Streamlined 4-Button Bathhouse Control Strip */}
-      <div className="px-1 pb-1 pt-0.5 bg-[#D4D0C8] shrink-0">
-        <div className="flex items-center gap-1 flex-nowrap overflow-x-auto">
-          <button
-            type="button"
-            className={`px-2 py-0.5 whitespace-nowrap ${
-              hud.showerMode !== 'off'
-                ? 'win2k-sunken bg-[#EAE6DE] font-bold'
-                : 'win2k-raised bg-[#D4D0C8]'
-            }`}
-            onClick={handleCycleShower}
-          >
-            {showerLabel}
-          </button>
-
-          <button
-            type="button"
-            className={`px-2 py-0.5 whitespace-nowrap ${
-              hud.windowOpen ? 'win2k-sunken bg-[#EAE6DE]' : 'win2k-raised bg-[#D4D0C8]'
-            }`}
-            onClick={handleToggleWindow}
-          >
-            百叶窗: {hud.windowOpen ? '开' : '关'}
-          </button>
-
-          <button
-            type="button"
-            className="win2k-raised bg-[#D4D0C8] px-2 py-0.5 whitespace-nowrap active:win2k-sunken"
-            onClick={handleToggleWeather}
-          >
-            天气: {hud.weather === 'rain' ? '雨夜' : '晴日'}
-          </button>
-
-          <button
-            type="button"
-            className={`px-2 py-0.5 whitespace-nowrap ${
-              hud.radioOn ? 'win2k-sunken bg-[#EAE6DE]' : 'win2k-raised bg-[#D4D0C8]'
-            }`}
-            onClick={handleToggleRadio}
-          >
-            收音机: {hud.radioOn ? `FM ${hud.radioStation + 1}` : '关'}
-          </button>
-        </div>
-      </div>
-
-      {/* Classic Win2K Sunken Status Bar */}
-      <div className="h-[20px] flex items-center gap-1 px-1 pb-0.5 bg-[#D4D0C8] shrink-0">
-        <div className="win2k-sunken px-1.5 h-[17px] flex items-center flex-1 truncate">
-          {hoverHint}
-        </div>
-        <div className="win2k-sunken px-1.5 h-[17px] flex items-center shrink-0 whitespace-nowrap">
-          水温 {hud.waterTempC}°C · 蒸汽 {hud.steamPct}%
-        </div>
-        <div className="win2k-sunken px-1.5 h-[17px] flex items-center min-w-[148px] shrink-0 truncate">
-          {hud.radioOn ? RADIO_STATION_NAMES[hud.radioStation] : '静音'}
-        </div>
-      </div>
-
-      {showGuideModal && (
+      {/* Classic Win2K About Dialog */}
+      {showAboutModal && (
         <div
           className="absolute inset-0 z-50 flex items-center justify-center bg-black/25"
-          onClick={() => setShowGuideModal(false)}
+          onClick={() => setShowAboutModal(false)}
         >
           <div
-            className="win2k-window bg-[#D4D0C8] w-[260px] p-1"
+            className="win2k-window bg-[#D4D0C8] w-[280px] p-1"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="win2k-titlebar-active h-[20px] px-1.5 flex items-center justify-between text-white font-bold">
@@ -1771,7 +1044,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
               <button
                 type="button"
                 className="win2k-raised bg-[#D4D0C8] text-black w-[15px] h-[14px] flex items-center justify-center text-[10px]"
-                onClick={() => setShowGuideModal(false)}
+                onClick={() => setShowAboutModal(false)}
               >
                 ×
               </button>
@@ -1780,14 +1053,19 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
               <Win2kIcon kind="palm-bath" size={32} />
               <div className="space-y-1">
                 <div className="font-bold">棕榈浴场</div>
-                <div className="text-[#404040]">版本 1.0</div>
+                <div className="text-[#404040]">
+                  版本 2.0 · 中点透视写实光能引擎
+                </div>
+                <div className="text-[#555555] text-[10px]">
+                  {PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度烘焙 · 细腻拉丝体积雾折射
+                </div>
               </div>
             </div>
             <div className="px-3 pb-2.5 flex justify-end">
               <button
                 type="button"
                 className="win2k-raised bg-[#D4D0C8] px-5 py-1"
-                onClick={() => setShowGuideModal(false)}
+                onClick={() => setShowAboutModal(false)}
               >
                 确定
               </button>

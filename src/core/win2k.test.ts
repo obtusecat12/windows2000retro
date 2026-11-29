@@ -369,3 +369,174 @@ test('PalmBathIsoEngine: 2:1 isometric projection and painter depth sorting enfo
   );
 });
 
+import {
+  FIRE_PIT_ISLAND_WORLD,
+  POOL_CAMERA_PRESETS,
+  POOL_ZONES,
+  WATERFALL_IMPACTS,
+  getPoolDepthAt,
+  lagoonSDF,
+  zoneLocalToWorld,
+} from './tikiPoolLayout';
+import {
+  CYCLES_RADIOSITY_BOUNCES,
+  evaluateBarLocalCyclesRadiosity,
+  evaluatePoolCyclesRadiosity,
+  getSolvedCyclesRadiosityField,
+} from './tikiPoolCyclesBaker';
+
+test('TikiPoolLayout: unified lagoon SDF, depth bathymetry, 16 waterfall impacts, and 6 camera presets are coherent', () => {
+  // Lagoon center is deep water; distant resort yard is dry land
+  assert.equal(lagoonSDF(0, 0) < -2.0, true);
+  assert.equal(lagoonSDF(11.5, 11.5) > 2.0, true);
+
+  // NW Grotto plunge pool is deeper than NE swim-up bar shallow shelf
+  const grottoPlungeDepth = getPoolDepthAt(-3.6, -2.5);
+  const barShelfDepth = getPoolDepthAt(3.4, -2.2);
+  assert.equal(grottoPlungeDepth > barShelfDepth, true);
+  assert.equal(getPoolDepthAt(12, 12), 0);
+
+  // Fire-pit island stands inside the pool water; all 16 waterfall/fan impacts & 6 presets (incl. bar close-up) registered
+  assert.equal(lagoonSDF(FIRE_PIT_ISLAND_WORLD[0], FIRE_PIT_ISLAND_WORLD[2]) < 0, true);
+  assert.equal(WATERFALL_IMPACTS.length, 16);
+  assert.equal(Object.keys(POOL_CAMERA_PRESETS).length, 6);
+  assert.equal(Boolean(POOL_CAMERA_PRESETS.bar), true);
+});
+
+test('TikiPoolCyclesBaker: 6-bounce progressive radiosity, bar-local baking, soft shadows, and Night architecture GI behave physically', () => {
+  assert.equal(CYCLES_RADIOSITY_BOUNCES, 6);
+
+  // 6-bounce progressive radiosity solver accumulates positive multi-bounce indirect irradiance at Night!
+  const nightPatches = getSolvedCyclesRadiosityField('night');
+  assert.equal(nightPatches.length >= 25, true);
+  const maxIndirectNight = nightPatches.reduce(
+    (acc, p) => Math.max(acc, p.accumulatedIndirect.r + p.accumulatedIndirect.g + p.accumulatedIndirect.b),
+    0
+  );
+  assert.equal(maxIndirectNight > 0.15, true);
+
+  const openSunDeck = evaluatePoolCyclesRadiosity(-7.5, 0.28, 3.0, 0, 1, 0, 'noon');
+  const underHutDeck = zoneLocalToWorld(POOL_ZONES.hut, 1.0, 0.3, -0.5);
+  const shadedBarFloor = evaluatePoolCyclesRadiosity(
+    underHutDeck[0],
+    underHutDeck[1],
+    underHutDeck[2],
+    0,
+    1,
+    0,
+    'noon'
+  );
+  // Two-story thatch hut casts a measurable Cycles soft shadow compared to open noon deck
+  assert.equal(openSunDeck.r > shadedBarFloor.r + 0.08, true);
+  // Shaded floor is still lifted by 6-bounce radiosity & turquoise water bounce (never crushed black!)
+  assert.equal(shadedBarFloor.g > 0.3 && shadedBarFloor.b > 0.32, true);
+
+  // Sunset mood shifts toward warm golden-red (R > B)
+  const sunsetDeck = evaluatePoolCyclesRadiosity(-7.5, 0.28, 3.0, 0, 1, 0, 'sunset');
+  assert.equal(sunsetDeck.r > sunsetDeck.b + 0.12, true);
+
+  // Night mode: glowing fire-pit illuminates nearby stone strongly AND surrounding architecture (hut/grotto/Tikis) is warmly lit!
+  const nearPitNight = evaluatePoolCyclesRadiosity(
+    FIRE_PIT_ISLAND_WORLD[0],
+    0.85,
+    FIRE_PIT_ISLAND_WORLD[2] + 0.45,
+    0,
+    0.5,
+    0.8,
+    'night'
+  );
+  const farDarkDeck = evaluatePoolCyclesRadiosity(-9.5, 0.28, 7.5, 0, 1, 0, 'night');
+  assert.equal(nearPitNight.r > farDarkDeck.r + 0.16, true);
+
+  const nightHutWall = zoneLocalToWorld(POOL_ZONES.hut, 1.1, 1.75, 0.5);
+  const nightHutGi = evaluatePoolCyclesRadiosity(nightHutWall[0], nightHutWall[1], nightHutWall[2], -0.4, 0.2, 0.8, 'night');
+  assert.equal(nightHutGi.r > 0.42 && nightHutGi.g > 0.36, true);
+
+  const nightGrottoFace = zoneLocalToWorld(POOL_ZONES.grotto, 0, 1.7, 0.5);
+  const nightGrottoGi = evaluatePoolCyclesRadiosity(nightGrottoFace[0], nightGrottoFace[1], nightGrottoFace[2], 0.5, 0.3, 0.7, 'night');
+  assert.equal(nightGrottoGi.r > 0.36 && nightGrottoGi.b > 0.34, true);
+
+  // Dedicated Bar-Local 6-Bounce Cycles Bake: warm orb-lamp glow, green neon post bleed & contact AO under Scorpion Bowl!
+  const nearOrbNight = evaluateBarLocalCyclesRadiosity(0.78, 0.65, 0.65, 0, 1, 0, 'night');
+  const nearNeonNight = evaluateBarLocalCyclesRadiosity(0.14, 1.54, -0.45, 0, 0, 1, 'night');
+  const underScorpionAo = evaluateBarLocalCyclesRadiosity(2.16, 0.65, 1.04, 0, 1, 0, 'noon');
+  const openCounterNoon = evaluateBarLocalCyclesRadiosity(1.5, 0.65, 1.05, 0, 1, 0, 'noon');
+  assert.equal(nearOrbNight.r > nearOrbNight.b + 0.15, true);
+  assert.equal(nearNeonNight.g > nearNeonNight.r + 0.05, true);
+  assert.equal(underScorpionAo.r < openCounterNoon.r - 0.12, true);
+});
+
+import {
+  BATH_ROOM_DIMS,
+  PALM_BATH_RADIOSITY_BOUNCES,
+  evaluatePalmBathRadiosity,
+  solvePalmBathRadiosityField,
+} from './palmBathRadiosityBaker';
+
+test('PalmBathRadiosityBaker: 12-bounce progressive diffuse radiosity converges and differentiates louvered shutter & emerald water GI', () => {
+  assert.equal(PALM_BATH_RADIOSITY_BOUNCES >= 10, true);
+  assert.equal(PALM_BATH_RADIOSITY_BOUNCES, 12);
+
+  const openRainField = solvePalmBathRadiosityField({
+    atmosphere: 'rain',
+    shutterOpen: 1,
+    candleOn: true,
+    tubFlow: 1,
+    sinkFlow: 1,
+  });
+  const closedRainField = solvePalmBathRadiosityField({
+    atmosphere: 'rain',
+    shutterOpen: 0,
+    candleOn: true,
+    tubFlow: 1,
+    sinkFlow: 1,
+  });
+  const openSunnyField = solvePalmBathRadiosityField({
+    atmosphere: 'sunny',
+    shutterOpen: 1,
+    candleOn: true,
+    tubFlow: 1,
+    sinkFlow: 1,
+  });
+
+  // All 12 diffuse radiosity bounces must execute, emit positive energy, and converge monotonically
+  assert.equal(openRainField.bounceEnergies.length, 12);
+  assert.equal(openRainField.bounceEnergies[0] > 0, true);
+  assert.equal(openRainField.bounceEnergies[11] > 0, true);
+  assert.equal(openRainField.bounceEnergies[11] < openRainField.bounceEnergies[0], true);
+  assert.equal(openRainField.totalIndirectEnergy > closedRainField.totalIndirectEnergy, true);
+
+  // Open louvered window delivers higher lush emerald irradiance to the floor & tub area than closed shutters
+  const floorOpen = evaluatePalmBathRadiosity(openRainField, 0, 0.02, 0.4, 0, 1, 0);
+  const floorClosed = evaluatePalmBathRadiosity(closedRainField, 0, 0.02, 0.4, 0, 1, 0);
+  const floorSunny = evaluatePalmBathRadiosity(openSunnyField, 0, 0.02, 0.4, 0, 1, 0);
+  assert.equal(floorOpen[1] > floorClosed[1] + 0.04, true);
+  assert.equal(floorSunny[1] > floorOpen[1] + 0.03, true);
+
+  // Upward emerald-jade caustic bounce above the horizontal tub shows green > red dominance
+  const aboveTub = evaluatePalmBathRadiosity(
+    openRainField,
+    BATH_ROOM_DIMS.tubCenterX,
+    BATH_ROOM_DIMS.tubWaterY + 0.35,
+    BATH_ROOM_DIMS.tubCenterZ,
+    0,
+    -1,
+    0,
+  );
+  assert.equal(aboveTub[1] > aboveTub[0] + 0.08, true);
+
+  // Contact AO directly under the clawfoot tub darkens the floor compared to open wet slate
+  const underTubFloor = evaluatePalmBathRadiosity(
+    openRainField,
+    BATH_ROOM_DIMS.tubCenterX,
+    0.01,
+    BATH_ROOM_DIMS.tubCenterZ,
+    0,
+    1,
+    0,
+  );
+  assert.equal(underTubFloor[1] < floorOpen[1] - 0.06, true);
+});
+
+
+

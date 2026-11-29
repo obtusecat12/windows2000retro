@@ -18,6 +18,7 @@ export type AppId =
   | 'netstatus'
   | 'royal-hawaii'
   | 'palm-bath'
+  | 'tiki-pool'
   | 'imaging'
   | 'mplayer';
 
@@ -60,6 +61,7 @@ export type IconKind =
   | 'timedate'
   | 'royal-hawaii'
   | 'palm-bath'
+  | 'tiki-pool'
   | 'imaging'
   | 'image-file'
   | 'mplayer'
