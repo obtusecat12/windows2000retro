@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { IconKind } from '../../types/os';
+import iconPineappleUrl from '../../assets/images/tiki_cascade/icon_pineapple.png';
+import iconCoconutUrl from '../../assets/images/tiki_cascade/icon_coconut.png';
 
 interface IconProps {
   kind: IconKind;
@@ -102,7 +104,11 @@ export const WinFlagIcon: React.FC<{ size?: number; className?: string }> = ({
  */
 export const Win2kIcon: React.FC<IconProps> = ({ kind, size = 32, className = '' }) => {
   let src = `/icons/32/${kind}.png`;
-  if (kind === 'timedate') {
+  if (kind === 'cascade-pineapple') {
+    src = iconPineappleUrl;
+  } else if (kind === 'cascade-coconut') {
+    src = iconCoconutUrl;
+  } else if (kind === 'timedate') {
     src = size <= 16 ? '/icons/ui/date-16.png' : '/icons/ui/date-32.png';
   } else if (size <= 16) {
     src = `/icons/16/${kind}.png`;

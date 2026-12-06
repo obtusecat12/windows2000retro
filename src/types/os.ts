@@ -21,6 +21,8 @@ export type AppId =
   | 'palm-bath'
   | 'tiki-pool'
   | 'tiki-cascade'
+  | 'cascade-pineapple'
+  | 'cascade-coconut'
   | 'imaging'
   | 'mplayer';
 
@@ -65,6 +67,8 @@ export type IconKind =
   | 'palm-bath'
   | 'tiki-pool'
   | 'tiki-cascade'
+  | 'cascade-pineapple'
+  | 'cascade-coconut'
   | 'imaging'
   | 'image-file'
   | 'mplayer'

@@ -4,7 +4,6 @@
  */
 
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type {
   AppId,
   ColorSchemeId,
@@ -358,6 +357,30 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
     maximizable: true,
     minimizable: true,
   },
+  'cascade-pineapple': {
+    title: 'Pineapple',
+    icon: 'cascade-pineapple',
+    width: 468,
+    height: 492,
+    minWidth: 240,
+    minHeight: 266,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    singleton: true,
+  },
+  'cascade-coconut': {
+    title: 'Coconut',
+    icon: 'cascade-coconut',
+    width: 468,
+    height: 492,
+    minWidth: 240,
+    minHeight: 266,
+    resizable: true,
+    maximizable: true,
+    minimizable: true,
+    singleton: true,
+  },
   imaging: {
     title: '图像处理',
     icon: 'imaging',
@@ -388,7 +411,6 @@ export default function App() {
   const [royalBarDrinkId, setRoyalBarDrinkId] = useState<RoyalBarDrinkId>('rain-killer');
   const [palmBathReadyIds, setPalmBathReadyIds] = useState<Record<string, boolean>>({});
   const [landedFruits, setLandedFruits] = useState<Partial<Record<CascadeFruitKind, LandedCascadeFruit>>>({});
-  const [activeFruitPopup, setActiveFruitPopup] = useState<CascadeFruitKind | null>(null);
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
@@ -469,7 +491,7 @@ export default function App() {
   }, [powerState]);
 
   const focusWindow = useCallback((id: string) => {
-    zCounterRef.current += 1;
+    zCounterRef.current += 2;
     const nextZ = zCounterRef.current;
     setWindows((prev) =>
       prev.map((w) => (w.id === id ? { ...w, isMinimized: false, zIndex: nextZ } : w))
@@ -506,7 +528,7 @@ export default function App() {
                 Math.max(12, existing.y),
                 Math.max(12, screenH - menuH - 40)
               );
-              zCounterRef.current += 1;
+              zCounterRef.current += 2;
               const menuId = `win-royal-hawaii-menu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
               const menuWin: WindowState = {
                 id: menuId,
@@ -533,7 +555,7 @@ export default function App() {
         }
       }
 
-      zCounterRef.current += 1;
+      zCounterRef.current += 2;
       const step = cascadeOffsetRef.current;
       cascadeOffsetRef.current += 1;
 
@@ -581,7 +603,7 @@ export default function App() {
           return;
         }
 
-        zCounterRef.current += 1;
+        zCounterRef.current += 2;
         const menuId = `win-royal-hawaii-menu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const menuWin: WindowState = {
           id: menuId,
@@ -786,7 +808,7 @@ export default function App() {
         if (!visibleIds.includes(w.id)) return w;
         const offset = (idx % 6) * 26;
         idx += 1;
-        zCounterRef.current += 1;
+        zCounterRef.current += 2;
         return {
           ...w,
           isMaximized: false,
@@ -1740,6 +1762,34 @@ export default function App() {
             onClose={() => closeWindow(win.id)}
           />
         );
+      case 'cascade-pineapple':
+        return (
+          <div
+            data-testid="cascade-fruit-popup-pineapple"
+            className="w-full h-full bg-black overflow-hidden flex items-center justify-center"
+          >
+            <img
+              src={pineapplePhotoUrl}
+              alt="Pineapple"
+              draggable={false}
+              className="w-full h-full object-contain block select-none"
+            />
+          </div>
+        );
+      case 'cascade-coconut':
+        return (
+          <div
+            data-testid="cascade-fruit-popup-coconut"
+            className="w-full h-full bg-black overflow-hidden flex items-center justify-center"
+          >
+            <img
+              src={coconutPhotoUrl}
+              alt="Coconut"
+              draggable={false}
+              className="w-full h-full object-contain block select-none"
+            />
+          </div>
+        );
       case 'imaging':
         return (
           <ImagingApp
@@ -1854,7 +1904,7 @@ export default function App() {
                 onClick={(e) => {
                   e.stopPropagation();
                   setSelectedIconId(iconId);
-                  setActiveFruitPopup(kind);
+                  launchApp(kind === 'pineapple' ? 'cascade-pineapple' : 'cascade-coconut');
                 }}
               >
                 <img
@@ -1870,40 +1920,6 @@ export default function App() {
               </button>
             );
           })}
-
-        {/* Pure Image-Only Popup for Pineapple / Coconut (non-modal, no dim backdrop, no auto-close) */}
-        {activeFruitPopup &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              data-testid={`cascade-fruit-popup-${activeFruitPopup}`}
-              className="fixed inset-0 flex items-center justify-center pointer-events-none"
-              style={{ zIndex: 10050 }}
-            >
-              <div
-                className="w2k-window-frame p-[2px] bg-[var(--w2k-face)] shadow-lg pointer-events-auto"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="w2k-titlebar flex items-center justify-end px-1 py-[2px]">
-                  <button
-                    type="button"
-                    aria-label="关闭"
-                    className="w2k-win-btn text-[10px]"
-                    onClick={() => setActiveFruitPopup(null)}
-                  >
-                    ×
-                  </button>
-                </div>
-                <img
-                  src={activeFruitPopup === 'pineapple' ? pineapplePhotoUrl : coconutPhotoUrl}
-                  alt={activeFruitPopup === 'pineapple' ? 'Pineapple' : 'Coconut'}
-                  draggable={false}
-                  className="block w-[460px] max-w-[84vw] max-h-[80vh] aspect-square object-cover"
-                />
-              </div>
-            </div>,
-            document.body
-          )}
 
         {/* Open Application Windows */}
         {windows.map((win) => (

@@ -5,13 +5,103 @@ import layerLayoutJson from '../../assets/images/tiki_cascade/layerLayout.json';
 import mask5Url from '../../assets/images/tiki_cascade/tc_mask5.png';
 import iconPineappleUrl from '../../assets/images/tiki_cascade/icon_pineapple.png';
 import iconCoconutUrl from '../../assets/images/tiki_cascade/icon_coconut.png';
-import {
-  createTikiCascadePixelCore,
-  TIKI_PC_HEIGHT,
-  TIKI_PC_WIDTH,
-  type TikiCascadePixelCoreController,
-  type TikiCascadeTimeMode,
-} from '../../core/tikiCascadePixelCore';
+import pcSceneMetaJson from '../../assets/images/tiki_cascade/pcSceneMeta.json';
+import pcDay0Url from '../../assets/images/tiki_cascade/pc_day_0.png';
+import pcDay1Url from '../../assets/images/tiki_cascade/pc_day_1.png';
+import pcDay2Url from '../../assets/images/tiki_cascade/pc_day_2.png';
+import pcDay3Url from '../../assets/images/tiki_cascade/pc_day_3.png';
+import pcDay4Url from '../../assets/images/tiki_cascade/pc_day_4.png';
+import pcDay5Url from '../../assets/images/tiki_cascade/pc_day_5.png';
+import pcNight0Url from '../../assets/images/tiki_cascade/pc_night_0.png';
+import pcNight1Url from '../../assets/images/tiki_cascade/pc_night_1.png';
+import pcNight2Url from '../../assets/images/tiki_cascade/pc_night_2.png';
+import pcNight3Url from '../../assets/images/tiki_cascade/pc_night_3.png';
+import pcNight4Url from '../../assets/images/tiki_cascade/pc_night_4.png';
+import pcNight5Url from '../../assets/images/tiki_cascade/pc_night_5.png';
+
+type TikiCascadeTimeMode = 'day' | 'night';
+
+interface PcLayerMeta {
+  name: string;
+  width: number;
+  height: number;
+  parallax: number;
+  z: number;
+}
+
+interface PcSpoutMeta {
+  id: string;
+  layer: string;
+  parallax: number;
+  z: number;
+  lx: number;
+  ly: number;
+  lipW: number;
+  splashLx: number;
+  splashLy: number;
+  scale: number;
+  arcX: number;
+  seed: number;
+  boost: number;
+}
+
+interface PcLanternMeta {
+  layer: string;
+  parallax: number;
+  z: number;
+  lx: number;
+  ly: number;
+  waterY: number;
+  scale: number;
+  seed: number;
+}
+
+interface PcWaterBandMeta {
+  layer: string;
+  parallax: number;
+  z: number;
+  y0: number;
+  y1: number;
+  cell: [number, number];
+  alpha: number;
+  shimmerAmp: number;
+}
+
+interface PcFloatFlowerMeta {
+  layer: string;
+  parallax: number;
+  z: number;
+  lx: number;
+  ly: number;
+  kind: 'red' | 'blue' | 'gold';
+  seed: number;
+}
+
+interface PcSceneMeta {
+  viewWidth: number;
+  viewHeight: number;
+  worldWidth: number;
+  camCenterX: number;
+  layers: PcLayerMeta[];
+  spouts: PcSpoutMeta[];
+  lanterns: PcLanternMeta[];
+  waterBands: PcWaterBandMeta[];
+  floatFlowers: PcFloatFlowerMeta[];
+}
+
+const PC_META = pcSceneMetaJson as unknown as PcSceneMeta;
+const TIKI_PC_WIDTH = PC_META.viewWidth || 384;
+const TIKI_PC_HEIGHT = PC_META.viewHeight || 224;
+const PC_WORLD_W = PC_META.worldWidth || 544;
+const PC_CAM_CENTER_X = PC_META.camCenterX || 80;
+const PC_DAY_LAYER_URLS = [pcDay0Url, pcDay1Url, pcDay2Url, pcDay3Url, pcDay4Url, pcDay5Url];
+const PC_NIGHT_LAYER_URLS = [pcNight0Url, pcNight1Url, pcNight2Url, pcNight3Url, pcNight4Url, pcNight5Url];
+
+const pcHash2 = (a: number, b: number, seed: number) => {
+  let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(seed | 0, 2246822519)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
 
 interface SpillwayDef {
   x0: number;
@@ -224,9 +314,7 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
 }) => {
   const viewportWrapRef = useRef<HTMLDivElement | null>(null);
   const sceneCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const frontRimCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pcCtrlRef = useRef<TikiCascadePixelCoreController | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   const [activeMenu, setActiveMenu] = useState<'scene' | 'water' | 'parallax' | 'help' | null>(null);
@@ -243,6 +331,17 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
   const lastAutoModeRef = useRef<TikiCascadeTimeMode>(timeMode);
   const onFruitLandedRef = useRef(onFruitLanded);
   onFruitLandedRef.current = onFruitLanded;
+
+  const bakedLayersRef = useRef<{
+    day: Array<HTMLImageElement | null>;
+    night: Array<HTMLImageElement | null>;
+  }>({
+    day: new Array(PC_DAY_LAYER_URLS.length).fill(null),
+    night: new Array(PC_NIGHT_LAYER_URLS.length).fill(null),
+  });
+
+  const spoutsRef = useRef<PcSpoutMeta[]>(PC_META.spouts.map((s) => ({ ...s, boost: 0 })));
+  const camXRef = useRef<number>(PC_CAM_CENTER_X);
 
   const frontRimRef = useRef<{
     w: number;
@@ -275,8 +374,27 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
 
   useEffect(() => {
     timeModeRef.current = timeMode;
-    pcCtrlRef.current?.setMode(timeMode);
   }, [timeMode]);
+
+  // Preload pre-baked high-quality PixelCore Day & Night PNG layers (< 15ms total, zero WebGL2 stalls!)
+  useEffect(() => {
+    let cancelled = false;
+    const loadSet = (urls: string[], target: Array<HTMLImageElement | null>) => {
+      urls.forEach((url, idx) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (!cancelled) target[idx] = img;
+        };
+        img.src = url;
+      });
+    };
+    loadSet(PC_DAY_LAYER_URLS, bakedLayersRef.current.day);
+    loadSet(PC_NIGHT_LAYER_URLS, bakedLayersRef.current.night);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Auto-switch Day / Night Afterglow on local clock boundary (06:00 / 18:00),
   // plus one-key manual toggle via pressing 'N'.
@@ -514,11 +632,18 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const canvas = sceneCanvasRef.current;
-    if (canvas && pcCtrlRef.current) {
+    if (canvas) {
       const rect = canvas.getBoundingClientRect();
       const vx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * TIKI_PC_WIDTH;
       const vy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * TIKI_PC_HEIGHT;
-      pcCtrlRef.current.boostSpoutAt(vx, vy);
+      const camX = camXRef.current;
+      for (const sp of spoutsRef.current) {
+        const sx = sp.lx - camX * sp.parallax;
+        const sy = sp.ly;
+        if (Math.hypot(vx - sx, vy - sy) < 30 * sp.scale) {
+          sp.boost = 1.0;
+        }
+      }
     }
   };
 
@@ -566,27 +691,30 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
 
   useEffect(() => {
     if (!portalTarget) return;
-    const pcCanvas = sceneCanvasRef.current;
-    if (!pcCanvas) return;
-
-    let ctrl: TikiCascadePixelCoreController | null = null;
-    try {
-      ctrl = createTikiCascadePixelCore(pcCanvas, timeModeRef.current);
-      pcCtrlRef.current = ctrl;
-    } catch (err) {
-      console.error('Failed to initialize Tiki Cascade PixelCore renderer:', err);
-    }
+    const sceneCanvas = sceneCanvasRef.current;
+    if (!sceneCanvas) return;
 
     let rafId = 0;
     let lastTs = performance.now();
     const VW = TIKI_PC_WIDTH;
     const VH = TIKI_PC_HEIGHT;
+    const LOOP_T = 6.0;
+
+    if (sceneCanvas.width !== VW || sceneCanvas.height !== VH) {
+      sceneCanvas.width = VW;
+      sceneCanvas.height = VH;
+    }
 
     // Reusable pixel buffer for the organic desktop waterfall
     const fallCanvas = document.createElement('canvas');
     let fallData: ImageData | null = null;
+    const cachedTaskbarRef: { lastCheck: number; floorY: number; zones: TaskbarZone[] } = {
+      lastCheck: -1000,
+      floorY: 386,
+      zones: [],
+    };
 
-    // Helper: draw a classic 16-bit 3-tone billowing pixel splash cloud puff (Metal Slug / Chrono Trigger style!)
+    // Helper: draw a classic 16-bit 3-tone billowing pixel splash cloud puff (fast span-based)
     const drawPixelFoamPuff = (
       octx: CanvasRenderingContext2D,
       cx: number,
@@ -596,33 +724,213 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       alphaScale: number,
       isNight: boolean
     ) => {
-      const x0 = Math.round(cx - rx);
-      const x1 = Math.round(cx + rx);
-      const y0 = Math.round(cy - ry);
-      const y1 = Math.round(cy + ry * 0.45);
-      for (let py = y0; py <= y1; py++) {
-        const ny = (py - cy) / Math.max(1, ry);
-        for (let px = x0; px <= x1; px++) {
-          const nx = (px - cx) / Math.max(1, rx);
-          const d2 = nx * nx + ny * ny;
-          if (d2 > 1.0) continue;
-          // Crisp 3-tone shading: bright sunlit white / moonlit ice dome top -> pale cyan mid -> cool aqua underside
-          if (ny < -0.22 || d2 < 0.32) {
-            octx.fillStyle = isNight
-              ? `rgba(218, 244, 248, ${(0.92 * alphaScale).toFixed(2)})`
-              : `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`;
-          } else if (ny < 0.14) {
-            octx.fillStyle = isNight
-              ? `rgba(132, 214, 224, ${(0.88 * alphaScale).toFixed(2)})`
-              : `rgba(204, 252, 244, ${(0.90 * alphaScale).toFixed(2)})`;
-          } else {
-            octx.fillStyle = isNight
-              ? `rgba(42, 118, 138, ${(0.84 * alphaScale).toFixed(2)})`
-              : `rgba(78, 210, 204, ${(0.84 * alphaScale).toFixed(2)})`;
-          }
-          octx.fillRect(px, py, 1, 1);
+      const ix = Math.round(cx);
+      const iy = Math.round(cy);
+      const rxi = Math.max(1, Math.round(rx));
+      const ryi = Math.max(1, Math.round(ry));
+      // Cool aqua underside
+      octx.fillStyle = isNight
+        ? `rgba(42, 118, 138, ${(0.84 * alphaScale).toFixed(2)})`
+        : `rgba(78, 210, 204, ${(0.84 * alphaScale).toFixed(2)})`;
+      octx.fillRect(ix - rxi, iy - Math.round(ryi * 0.2), rxi * 2 + 1, Math.max(1, Math.round(ryi * 0.65)));
+      // Pale cyan mid body
+      octx.fillStyle = isNight
+        ? `rgba(132, 214, 224, ${(0.88 * alphaScale).toFixed(2)})`
+        : `rgba(204, 252, 244, ${(0.90 * alphaScale).toFixed(2)})`;
+      octx.fillRect(ix - rxi + 1, iy - Math.round(ryi * 0.72), Math.max(1, rxi * 2 - 1), Math.max(1, Math.round(ryi * 0.85)));
+      // Bright sunlit white / moonlit ice dome top
+      octx.fillStyle = isNight
+        ? `rgba(218, 244, 248, ${(0.92 * alphaScale).toFixed(2)})`
+        : `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`;
+      const topW = Math.max(1, Math.round(rxi * 1.4));
+      octx.fillRect(ix - (topW >> 1), iy - ryi, topW, Math.max(1, Math.round(ryi * 0.55)));
+    };
+
+    const drawPixelSpout = (
+      ctx: CanvasRenderingContext2D,
+      sp: PcSpoutMeta,
+      camX: number,
+      dy: number,
+      t: number,
+      isNight: boolean,
+      flowMult: number
+    ) => {
+      const mx = Math.round(sp.lx - camX * sp.parallax);
+      const my = Math.round(sp.ly + dy);
+      const sx = Math.round(sp.splashLx - camX * sp.parallax);
+      const sy = Math.round(sp.splashLy + dy + sp.boost * 2);
+      if (mx < -44 || mx > VW + 44) return;
+
+      const flow = flowMult * (1 + sp.boost * 0.65);
+      const jetH = Math.max(12, sy - my);
+      const loopPhase = (t / LOOP_T) * Math.PI * 2;
+      const throatW = Math.max(3, Math.round(sp.lipW * 0.78 * Math.sqrt(Math.max(0.6, flow))));
+      const halfThroat = throatW >> 1;
+
+      const cEdge = isNight ? '#104a60' : '#129ab4';
+      const cMid = isNight ? '#207a8e' : '#38d8da';
+      const cLit = isNight ? '#4eb8c0' : '#94faf4';
+      const cFoam = isNight ? '#8ee2e4' : '#dcfffc';
+      const cHi = isNight ? '#d2f8f8' : '#ffffff';
+
+      // Throat mouth foam
+      const shimmerX = Math.round(Math.sin(loopPhase * 12 + sp.seed) * 0.5);
+      ctx.fillStyle = cEdge;
+      ctx.fillRect(mx - halfThroat, my - 2, throatW, 2);
+      ctx.fillStyle = cLit;
+      ctx.fillRect(mx - halfThroat, my - 1, throatW, 2);
+      ctx.fillStyle = cHi;
+      ctx.fillRect(mx - Math.max(1, halfThroat - 1) + shimmerX, my - 1, Math.max(2, throatW - 2), 1);
+
+      // Side drips
+      for (const side of [-1, 1]) {
+        const dp = ((t / LOOP_T) * 3 + pcHash2(sp.seed, side + 5, 19)) % 1;
+        ctx.fillStyle = dp < 0.45 ? cFoam : cMid;
+        ctx.fillRect(
+          mx + side * (halfThroat + 1),
+          my + 1 + Math.round(dp * dp * Math.min(9, jetH * 0.32)),
+          1,
+          dp < 0.65 ? 2 : 1
+        );
+      }
+
+      // Parabolic water column with animated white/cyan streaks
+      const steps = Math.max(14, Math.round(jetH));
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const lift = Math.sin(u * Math.PI) * 2.4 * sp.scale * flow;
+        const py = Math.round(my - lift + (u * 0.55 + u * u * 0.45) * jetH);
+        const wobble = Math.sin(u * 9 - loopPhase * 6 + sp.seed) * (0.35 + u * 0.55);
+        const px = Math.round(mx + sp.arcX * u + wobble);
+
+        const wFrac =
+          u < 0.25
+            ? 0.95 + (0.7 - 0.95) * (u / 0.25)
+            : 0.7 + (1.05 * Math.sqrt(flow) - 0.7) * ((u - 0.25) / 0.75);
+        const sw = Math.max(2, Math.round(throatW * wFrac));
+        const half = sw >> 1;
+
+        ctx.fillStyle = cEdge;
+        ctx.fillRect(px - half - 1, py, sw + 2, 2);
+        ctx.fillStyle = cMid;
+        ctx.fillRect(px - half, py, sw, 2);
+        ctx.fillStyle = cLit;
+        ctx.fillRect(px - half, py, Math.max(1, Math.round(sw * 0.62)), 2);
+
+        const streakA = Math.sin(u * 18 - loopPhase * 10 + sp.seed * 0.7);
+        const streakB = Math.sin(u * 28 - loopPhase * 16 + sp.seed * 1.9);
+        if (streakA > 0.05) {
+          const hiW = Math.max(1, Math.round(sw * (streakA > 0.55 ? 0.48 : 0.28)));
+          const offX = Math.round(Math.sin(u * 8 + sp.seed) * Math.max(0, half - 1)) - (sw > 4 ? 1 : 0);
+          ctx.fillStyle = streakA > 0.52 ? cHi : cFoam;
+          ctx.fillRect(px - (hiW >> 1) + offX, py, hiW, 2);
+        }
+        if (u > 0.52 && streakB > 0.6) {
+          ctx.fillStyle = cFoam;
+          ctx.fillRect(px + (streakB > 0.8 ? -1 : 1) * (half + 1), py, 1, 2);
         }
       }
+
+      // Frothy splash crown
+      const crownW = Math.round((3.8 + Math.sin(loopPhase * 6 + sp.seed) * 0.8) * sp.scale * flow);
+      ctx.fillStyle = cMid;
+      ctx.fillRect(sx - crownW - 1, sy, crownW * 2 + 2, 2);
+      ctx.fillStyle = cLit;
+      ctx.fillRect(sx - crownW, sy - 1, crownW * 2, 2);
+      for (let p = -1; p <= 1; p++) {
+        const puffPhase = Math.sin(loopPhase * 8 + p * 2.2 + sp.seed);
+        const px = sx + p * Math.round(crownW * 0.58);
+        const py = sy - 1 - Math.round((1.2 + puffPhase * 0.8) * sp.scale);
+        const pr = Math.max(1, Math.round((2.0 + (p === 0 ? 0.9 : 0.1) + puffPhase * 0.45) * sp.scale));
+        ctx.fillStyle = cFoam;
+        ctx.fillRect(px - pr, py - pr + 1, pr * 2 + 1, pr * 2 - 1);
+        ctx.fillRect(px - pr + 1, py - pr, pr * 2 - 1, pr * 2 + 1);
+        if (pr >= 2) {
+          ctx.fillStyle = cHi;
+          ctx.fillRect(px - pr + 1, py - pr, Math.max(1, pr), Math.max(1, pr));
+        }
+      }
+
+      // Airborne spray droplets
+      for (let d = 0; d < 6; d++) {
+        const ph = ((t / LOOP_T) * 4 + d / 6 + pcHash2(sp.seed, d, 31) * 0.2) % 1;
+        const side = (d % 2 === 0 ? 1 : -1) * (0.45 + (d % 3) * 0.35);
+        ctx.fillStyle = ph < 0.55 ? cHi : cFoam;
+        ctx.fillRect(
+          Math.round(sx + side * ph * 12 * sp.scale * flow),
+          Math.round(sy - 1 - Math.sin(ph * Math.PI) * (7.0 + sp.boost * 3) * sp.scale),
+          1,
+          1
+        );
+      }
+
+      // 3 expanding concentric splash rings
+      for (let k = 0; k < 3; k++) {
+        const ph = ((t / LOOP_T) * 3 + k / 3 + pcHash2(sp.seed, k, 71) * 0.15) % 1;
+        const rx = Math.round((4 + ph * 15) * sp.scale * Math.sqrt(flow));
+        const ry = Math.max(1, Math.round(rx * 0.3));
+        const alpha = (1 - ph) * (isNight ? 0.36 : 0.52);
+        if (alpha <= 0.04) continue;
+        ctx.fillStyle = isNight
+          ? `rgba(92, 204, 212, ${alpha.toFixed(2)})`
+          : k === 0
+            ? `rgba(232, 255, 255, ${alpha.toFixed(2)})`
+            : `rgba(118, 243, 236, ${alpha.toFixed(2)})`;
+        ctx.fillRect(sx - rx, sy + 1, 2, 1);
+        ctx.fillRect(sx + rx - 1, sy + 1, 2, 1);
+        ctx.fillRect(sx - Math.round(rx * 0.65), sy + 1 + ry, Math.max(2, Math.round(rx * 1.3)), 1);
+      }
+    };
+
+    const drawLanternFx = (
+      ctx: CanvasRenderingContext2D,
+      ln: PcLanternMeta,
+      camX: number,
+      dy: number,
+      t: number,
+      isNight: boolean
+    ) => {
+      const wx = Math.round(ln.lx - camX * ln.parallax);
+      const wy = Math.round(ln.ly + dy);
+      if (wx < -30 || wx > VW + 30) return;
+
+      const loopPhase = (t / LOOP_T) * Math.PI * 2;
+      const flicker =
+        0.9 + 0.07 * Math.sin(loopPhase * 6 + ln.seed) + 0.03 * Math.sin(loopPhase * 14 + ln.seed * 2.3);
+
+      // Soft flickering warm lantern glow halo
+      const rad = (isNight ? 18 : 8) * ln.scale;
+      const grad = ctx.createRadialGradient(wx, wy, 0.5, wx, wy, rad);
+      if (isNight) {
+        grad.addColorStop(0, `rgba(255, 232, 148, ${(0.52 * flicker).toFixed(2)})`);
+        grad.addColorStop(0.35, `rgba(255, 126, 36, ${(0.34 * flicker).toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(255, 90, 20, 0)');
+      } else {
+        grad.addColorStop(0, `rgba(255, 218, 128, ${(0.22 * flicker).toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(255, 118, 30, 0)');
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = grad;
+      ctx.fillRect(Math.round(wx - rad), Math.round(wy - rad), Math.ceil(rad * 2), Math.ceil(rad * 2));
+
+      // Shimmering horizontal orange-gold water reflection bars
+      if (ln.waterY > 0) {
+        const ry0 = Math.round(ln.waterY + dy) + 2;
+        const rows = isNight ? 9 : 4;
+        for (let i = 0; i < rows; i++) {
+          const f = i / rows;
+          const sway = Math.round(Math.sin(loopPhase * 4 + i * 1.4 + ln.seed) * (1.2 + f * 2.4));
+          const rw = Math.max(2, Math.round((isNight ? 10 : 5) * (1 - f * 0.55)));
+          const a = (1 - f * 0.72) * (isNight ? 0.56 : 0.18) * flicker;
+          ctx.fillStyle =
+            i < 2
+              ? `rgba(255, 200, 88, ${a.toFixed(2)})`
+              : `rgba(255, 106, 24, ${a.toFixed(2)})`;
+          ctx.fillRect(wx - (rw >> 1) + sway, ry0 + i * 2, rw, 1);
+        }
+      }
+      ctx.restore();
     };
 
     const renderFrame = (now: number) => {
@@ -660,30 +968,23 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       sim.smoothMouseX += (targetMX - sim.smoothMouseX) * Math.min(1, dt * 6.5);
       sim.smoothMouseY += (targetMY - sim.smoothMouseY) * Math.min(1, dt * 6.5);
 
-      // =====================================================================
-      // PASS 1A: PixelCore WebGL2 16/32-bit Deferred-Lit Tiki Cascade Scene
-      // =====================================================================
-      if (ctrl) {
-        try {
-          ctrl.renderFrame(dt, {
-            scrollX: sim.scrollX,
-            mouseX: sim.smoothMouseX,
-            mouseY: sim.smoothMouseY,
-            flowMult: cfg.flowMult,
-            parallaxMult: cfg.parallaxMult,
-          });
-        } catch (err) {
-          console.error('[TikiCascade] renderFrame error:', err);
-        }
+      const desiredCamX = PC_CAM_CENTER_X + (sim.scrollX * 0.45 + sim.smoothMouseX * 26) * cfg.parallaxMult;
+      const camX = Math.max(4, Math.min(PC_WORLD_W - VW - 4, desiredCamX));
+      camXRef.current = camX;
+      const camDeltaX = camX - PC_CAM_CENTER_X;
+
+      for (const sp of spoutsRef.current) {
+        if (sp.boost > 0) sp.boost = Math.max(0, sp.boost - dt * 0.48);
       }
 
       // =====================================================================
-      // PASS 1B: Reused Original Bottom Mossy Rock Rim + Spillway Foam Crest
+      // PASS 1: Pure Instant 60fps Canvas2D Composite of Pre-Baked PixelCore
+      // High-Quality Day/Night Layers + Live Caustics/Spouts/Lanterns/Fruits
+      // + Reused Original Bottom Mossy Volcanic Rock Rim
       // =====================================================================
-      const rimCanvas = frontRimCanvasRef.current;
+      const sctx = sceneCanvas.getContext('2d');
       const rim = frontRimRef.current;
       const rimW = rim ? rim.w : 880;
-      const camDeltaX = ctrl ? ctrl.getCameraDeltaX() : 0;
       const rimDrawX = Math.round((VW - rimW) * 0.5 - camDeltaX * 1.12);
       const rimDrawY = Math.round(-sim.smoothMouseY * 1.8);
 
@@ -691,130 +992,236 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       const scaleToScreenX = wrapRect.width / VW;
       const scaleToScreenY = wrapRect.height / VH;
 
-      if (rimCanvas) {
-        if (rimCanvas.width !== VW || rimCanvas.height !== VH) {
-          rimCanvas.width = VW;
-          rimCanvas.height = VH;
-        }
-        const rctx = rimCanvas.getContext('2d');
-        if (rctx) {
-          rctx.imageSmoothingEnabled = false;
-          rctx.clearRect(0, 0, VW, VH);
+      if (sctx) {
+        sctx.imageSmoothingEnabled = false;
+        sctx.fillStyle = isNight ? '#121933' : '#4ec4d2';
+        sctx.fillRect(0, 0, VW, VH);
 
-          // 1) Accelerating spillway foam crest brimming over the bottom rock channel
-          for (const sw of LAYOUT.spillways) {
-            const sx0 = Math.round(rimDrawX + sw.x0);
-            const sx1 = Math.round(rimDrawX + sw.x1);
-            const clamped0 = Math.max(2, sx0);
-            const clamped1 = Math.min(VW - 2, sx1);
-            if (clamped1 - clamped0 < 10) continue;
+        const layerImgs = isNight ? bakedLayersRef.current.night : bakedLayersRef.current.day;
+        const loopPhase = ((t % LOOP_T) / LOOP_T) * Math.PI * 2;
 
-            const lipY = VH - 6;
-            for (let x = clamped0; x < clamped1; x++) {
-              const lx = x - rimDrawX;
-              const edge = Math.min(x - clamped0, clamped1 - 1 - x);
-              for (let ry = 0; ry < 6; ry++) {
-                const n = sampleTile(WF_FOAM, lx * 1.0, ry * 3 - t * 40);
-                const thr = 0.62 - ry * 0.06 + (edge < 3 ? -0.12 : 0);
-                if (n > thr + 0.18) {
-                  rctx.fillStyle = isNight ? 'rgba(218, 246, 248, 0.90)' : 'rgba(255, 255, 255, 0.94)';
-                } else if (n > thr) {
-                  rctx.fillStyle = isNight ? 'rgba(138, 220, 228, 0.78)' : 'rgba(200, 252, 242, 0.82)';
-                } else if (ry >= 3 && n > thr - 0.2) {
-                  rctx.fillStyle = isNight ? 'rgba(64, 158, 174, 0.56)' : 'rgba(132, 236, 224, 0.60)';
-                } else {
-                  continue;
-                }
-                rctx.fillRect(x, lipY + ry, 1, 1);
-              }
-            }
-
-            spillScreenList.push({
-              x0: wrapRect.left + clamped0 * scaleToScreenX,
-              x1: wrapRect.left + clamped1 * scaleToScreenX,
-              cx: wrapRect.left + (clamped0 + clamped1) * 0.5 * scaleToScreenX,
-              y: wrapRect.top + (VH - 2) * scaleToScreenY,
-            });
+        for (let li = 0; li < PC_META.layers.length; li++) {
+          const L = PC_META.layers[li];
+          const dx = -Math.round(camX * L.parallax);
+          const dy = Math.round(-sim.smoothMouseY * 1.8 * L.parallax);
+          const img = layerImgs[li];
+          if (img && img.complete && img.naturalWidth > 0) {
+            sctx.drawImage(img, dx, dy);
           }
 
-          // 1B) PixelCore Pineapple & Coconut floating in the frontmost Tier-4 lagoon water,
-          //     gently bobbing and drifting toward the right-side spillway opening!
-          const mainSpill = LAYOUT.spillways[0];
-          for (const fr of sim.fruits) {
-            if (fr.stage !== 'pool') continue;
-            const sp = fruitSpritesRef.current[fr.kind];
-            if (mainSpill) {
-              fr.poolX += fr.driftSpeed * (0.75 + 0.25 * cfg.flowMult) * dt;
-            }
-            const fx = Math.round(rimDrawX + fr.poolX);
-            const bob = Math.sin(t * 2.5 + fr.phase) * 1.4;
-            const tilt = Math.sin(t * 1.85 + fr.phase) * 0.14;
-            // Waterline sits right in the frontmost bright Tier-4 water (y ~ 206..212)
-            const waterLineY = Math.round(209 + rimDrawY + bob * 0.45);
-            const drawSize = fr.kind === 'pineapple' ? 20 : 17;
-
-            if (fx > -24 && fx < VW + 24) {
-              // Animated water-surface contact ripple ring around the floating fruit
-              const ripPhase = (t * 1.15 + fr.phase) % 1;
-              const ripRx = Math.round(6 + ripPhase * 5);
-              const ripAlpha = Math.sin(ripPhase * Math.PI) * 0.62;
-              if (ripAlpha > 0.08) {
-                rctx.fillStyle = isNight
-                  ? `rgba(148, 224, 232, ${ripAlpha.toFixed(2)})`
-                  : `rgba(232, 255, 252, ${ripAlpha.toFixed(2)})`;
-                rctx.fillRect(fx - ripRx, waterLineY + 1, 3, 1);
-                rctx.fillRect(fx + ripRx - 2, waterLineY + 1, 3, 1);
-                rctx.fillRect(fx - Math.round(ripRx * 0.55), waterLineY + 2, Math.max(2, Math.round(ripRx * 1.1)), 1);
-              }
-
-              // Draw fruit sprite softly clipped at the waterline so its base sits IN the water
-              if (sp) {
-                rctx.save();
-                rctx.beginPath();
-                rctx.rect(0, 0, VW, waterLineY + 1);
-                rctx.clip();
-                rctx.translate(fx, waterLineY - drawSize * 0.34 + bob * 0.55);
-                rctx.rotate(tilt);
-                rctx.imageSmoothingEnabled = false;
-                rctx.drawImage(
-                  isNight ? sp.night : sp.day,
-                  -Math.round(drawSize * 0.5),
-                  -Math.round(drawSize * 0.5),
-                  drawSize,
-                  drawSize
-                );
-                rctx.restore();
-              }
-
-              // Subtle bright waterline meniscus glint across the fruit's submerged front edge
-              rctx.fillStyle = isNight ? 'rgba(138, 218, 228, 0.72)' : 'rgba(246, 255, 254, 0.88)';
-              rctx.fillRect(fx - 5, waterLineY, 10, 1);
-            }
-
-            // Once the fruit reaches the spillway channel & desktop overflow is active, tip into the waterfall!
-            if (mainSpill && fr.poolX >= mainSpill.cx - 4) {
-              if (cfg.desktopOverflow && spillScreenList.length > 0) {
-                const swScr = spillScreenList[0];
-                fr.stage = 'waterfall';
-                fr.ovX = swScr.cx / OVERFLOW_PIXEL_SCALE + (fr.kind === 'pineapple' ? -2 : 2);
-                fr.ovY = swScr.y / OVERFLOW_PIXEL_SCALE - 4;
-                fr.vx = 0;
-                fr.vy = 16;
-                fr.rot = tilt;
-                fr.vRot = fr.rollDir * 1.1;
-              } else if (cfg.desktopOverflow) {
-                fr.poolX = mainSpill.cx - 6;
+          // Diagonal sunbeams (Day) or warm dusk afterglow rays (Night) behind Tier 1
+          if (li === 1) {
+            sctx.save();
+            sctx.globalCompositeOperation = 'lighter';
+            const rays: Array<[number, number, number, number, number, number, number]> = [
+              [52, -10, 146, 168, 20, 38, isNight ? 0.055 : 0.075],
+              [136, -10, 246, 184, 24, 48, isNight ? 0.068 : 0.092],
+              [226, -10, 336, 180, 18, 36, isNight ? 0.048 : 0.064],
+            ];
+            for (let ri = 0; ri < rays.length; ri++) {
+              const [x0, y0, x1, y1, w0, w1, baseA] = rays[ri];
+              const pulse = 0.86 + 0.14 * Math.sin(loopPhase + ri * 2.1);
+              const g = sctx.createLinearGradient(x0, y0, x1, y1);
+              if (isNight) {
+                g.addColorStop(0, `rgba(255, 152, 116, ${(baseA * pulse).toFixed(3)})`);
+                g.addColorStop(1, 'rgba(255, 152, 116, 0)');
               } else {
-                // If desktop overflow is turned off, loop gently in the front pool
-                fr.poolX = 370;
+                g.addColorStop(0, `rgba(255, 248, 220, ${(baseA * pulse).toFixed(3)})`);
+                g.addColorStop(1, 'rgba(255, 248, 220, 0)');
+              }
+              sctx.fillStyle = g;
+              sctx.beginPath();
+              sctx.moveTo(x0 - w0 * 0.5, y0);
+              sctx.lineTo(x0 + w0 * 0.5, y0);
+              sctx.lineTo(x1 + w1 * 0.5, y1);
+              sctx.lineTo(x1 - w1 * 0.5, y1);
+              sctx.closePath();
+              sctx.fill();
+            }
+            sctx.restore();
+          }
+
+          // Lightweight animated pixel water caustics & shoreline shimmer for this tier
+          for (const wb of PC_META.waterBands) {
+            if (wb.layer !== L.name) continue;
+            const yStart = Math.max(0, Math.round(wb.y0 + dy));
+            const yEnd = Math.min(VH, Math.round(wb.y1 + dy));
+            const cellX = wb.cell[0];
+            const cellY = wb.cell[1];
+            const baseAlpha = isNight ? wb.alpha * 0.28 : wb.alpha * 0.36;
+            const scroll = t * (8 + wb.parallax * 10);
+            sctx.fillStyle = isNight
+              ? `rgba(110, 192, 204, ${baseAlpha.toFixed(2)})`
+              : `rgba(234, 255, 254, ${baseAlpha.toFixed(2)})`;
+            const stepX = Math.max(10, Math.round(cellX * 0.95));
+            for (let wy = yStart; wy < yEnd; wy += 4) {
+              const rowOff = Math.round((sampleTile(WF_MIST, wy * 0.9, scroll * 0.35) - 0.5) * 3);
+              for (let wx = 0; wx < VW; wx += stepX) {
+                const lx = wx + camX * wb.parallax;
+                const v = sampleTile(WF_FOAM, lx * 0.55 + scroll * 0.6, (wy - dy) * (8 / cellY) - scroll * 0.25);
+                if (v > 0.68) {
+                  const len = Math.max(3, Math.round((v - 0.62) * cellX * 1.15));
+                  sctx.fillRect(wx + rowOff, wy, len, 1);
+                }
               }
             }
           }
 
-          // 2) Draw masked original bottom mossy volcanic rock rim cleanly on top
-          if (rim) {
-            rctx.drawImage(isNight ? rim.night : rim.day, rimDrawX, rimDrawY);
+          // Floating tropical flowers on this layer
+          for (const fl of PC_META.floatFlowers) {
+            if (fl.layer !== L.name) continue;
+            const bx = Math.round(fl.lx - camX * fl.parallax + Math.sin(loopPhase + fl.seed) * 2.5);
+            const by = Math.round(fl.ly + dy + Math.sin(loopPhase * 2 + fl.seed * 1.7) * 0.7);
+            if (bx < -8 || bx > VW + 8) continue;
+            const petal = fl.kind === 'red' ? '#f24a52' : fl.kind === 'blue' ? '#4692f2' : '#dda82e';
+            const petalHi = fl.kind === 'red' ? '#ff9890' : fl.kind === 'blue' ? '#98d4ff' : '#ffe066';
+            sctx.fillStyle = '#133c27';
+            sctx.fillRect(bx - 2, by + 1, 5, 1);
+            sctx.fillStyle = petal;
+            sctx.fillRect(bx - 1, by, 3, 1);
+            sctx.fillStyle = petalHi;
+            sctx.fillRect(bx, by - 1, 1, 1);
+            sctx.fillStyle = '#ffe066';
+            sctx.fillRect(bx, by, 1, 1);
+            sctx.fillStyle = isNight ? 'rgba(90, 176, 184, 0.28)' : 'rgba(220, 255, 252, 0.48)';
+            sctx.fillRect(bx - 3, by + 2, 7, 1);
           }
+
+          // Live flickering lanterns + water reflections on this layer
+          for (const ln of PC_META.lanterns) {
+            if (ln.layer !== L.name) continue;
+            drawLanternFx(sctx, ln, camX, dy, t, isNight);
+          }
+
+          // Monumental stone deity water spouts on this layer
+          for (const sp of spoutsRef.current) {
+            if (sp.layer !== L.name) continue;
+            drawPixelSpout(sctx, sp, camX, dy, t, isNight, cfg.flowMult);
+          }
+        }
+
+        // Sunlit water glints (day) or drifting warm fireflies (night)
+        for (let g = 0; g < 10; g++) {
+          const gx = Math.round(pcHash2(g, 1, 1337) * (VW - 24) + 12 + (isNight ? Math.sin(loopPhase + g) * 6 : 0));
+          const gy = Math.round((isNight ? 96 : 132) + pcHash2(g, 2, 1337) * 84);
+          const gp = Math.sin(loopPhase * 2 + pcHash2(g, 3, 1337) * Math.PI * 2);
+          if (gp > 0.78) {
+            const a = Math.min(1, (gp - 0.78) * 4.2);
+            sctx.fillStyle = isNight
+              ? `rgba(255, 200, 100, ${a.toFixed(2)})`
+              : `rgba(255, 255, 255, ${a.toFixed(2)})`;
+            sctx.fillRect(gx - 1, gy, 3, 1);
+            sctx.fillRect(gx, gy - 1, 1, 3);
+          }
+        }
+
+        // 1) Accelerating spillway foam crest brimming over the bottom rock channel
+        for (const sw of LAYOUT.spillways) {
+          const sx0 = Math.round(rimDrawX + sw.x0);
+          const sx1 = Math.round(rimDrawX + sw.x1);
+          const clamped0 = Math.max(2, sx0);
+          const clamped1 = Math.min(VW - 2, sx1);
+          if (clamped1 - clamped0 < 10) continue;
+
+          const lipY = VH - 6;
+          for (let x = clamped0; x < clamped1; x++) {
+            const lx = x - rimDrawX;
+            const edge = Math.min(x - clamped0, clamped1 - 1 - x);
+            for (let ry = 0; ry < 6; ry++) {
+              const n = sampleTile(WF_FOAM, lx * 1.0, ry * 3 - t * 40);
+              const thr = 0.62 - ry * 0.06 + (edge < 3 ? -0.12 : 0);
+              if (n > thr + 0.18) {
+                sctx.fillStyle = isNight ? 'rgba(218, 246, 248, 0.90)' : 'rgba(255, 255, 255, 0.94)';
+              } else if (n > thr) {
+                sctx.fillStyle = isNight ? 'rgba(138, 220, 228, 0.78)' : 'rgba(200, 252, 242, 0.82)';
+              } else if (ry >= 3 && n > thr - 0.2) {
+                sctx.fillStyle = isNight ? 'rgba(64, 158, 174, 0.56)' : 'rgba(132, 236, 224, 0.60)';
+              } else {
+                continue;
+              }
+              sctx.fillRect(x, lipY + ry, 1, 1);
+            }
+          }
+
+          spillScreenList.push({
+            x0: wrapRect.left + clamped0 * scaleToScreenX,
+            x1: wrapRect.left + clamped1 * scaleToScreenX,
+            cx: wrapRect.left + (clamped0 + clamped1) * 0.5 * scaleToScreenX,
+            y: wrapRect.top + (VH - 2) * scaleToScreenY,
+          });
+        }
+
+        // 1B) PixelCore Pineapple & Coconut floating in the frontmost Tier-4 lagoon water,
+        //     gently bobbing and drifting toward the right-side spillway opening!
+        const mainSpill = LAYOUT.spillways[0];
+        for (const fr of sim.fruits) {
+          if (fr.stage !== 'pool') continue;
+          const sp = fruitSpritesRef.current[fr.kind];
+          if (mainSpill) {
+            fr.poolX += fr.driftSpeed * (0.75 + 0.25 * cfg.flowMult) * dt;
+          }
+          const fx = Math.round(rimDrawX + fr.poolX);
+          const bob = Math.sin(t * 2.5 + fr.phase) * 1.4;
+          const tilt = Math.sin(t * 1.85 + fr.phase) * 0.14;
+          const waterLineY = Math.round(209 + rimDrawY + bob * 0.45);
+          const drawSize = fr.kind === 'pineapple' ? 20 : 17;
+
+          if (fx > -24 && fx < VW + 24) {
+            const ripPhase = (t * 1.15 + fr.phase) % 1;
+            const ripRx = Math.round(6 + ripPhase * 5);
+            const ripAlpha = Math.sin(ripPhase * Math.PI) * 0.62;
+            if (ripAlpha > 0.08) {
+              sctx.fillStyle = isNight
+                ? `rgba(148, 224, 232, ${ripAlpha.toFixed(2)})`
+                : `rgba(232, 255, 252, ${ripAlpha.toFixed(2)})`;
+              sctx.fillRect(fx - ripRx, waterLineY + 1, 3, 1);
+              sctx.fillRect(fx + ripRx - 2, waterLineY + 1, 3, 1);
+              sctx.fillRect(fx - Math.round(ripRx * 0.55), waterLineY + 2, Math.max(2, Math.round(ripRx * 1.1)), 1);
+            }
+
+            if (sp) {
+              sctx.save();
+              sctx.beginPath();
+              sctx.rect(0, 0, VW, waterLineY + 1);
+              sctx.clip();
+              sctx.translate(fx, waterLineY - drawSize * 0.34 + bob * 0.55);
+              sctx.rotate(tilt);
+              sctx.imageSmoothingEnabled = false;
+              sctx.drawImage(
+                isNight ? sp.night : sp.day,
+                -Math.round(drawSize * 0.5),
+                -Math.round(drawSize * 0.5),
+                drawSize,
+                drawSize
+              );
+              sctx.restore();
+            }
+
+            sctx.fillStyle = isNight ? 'rgba(138, 218, 228, 0.72)' : 'rgba(246, 255, 254, 0.88)';
+            sctx.fillRect(fx - 5, waterLineY, 10, 1);
+          }
+
+          if (mainSpill && fr.poolX >= mainSpill.cx - 4) {
+            if (cfg.desktopOverflow && spillScreenList.length > 0) {
+              const swScr = spillScreenList[0];
+              fr.stage = 'waterfall';
+              fr.ovX = swScr.cx / OVERFLOW_PIXEL_SCALE + (fr.kind === 'pineapple' ? -2 : 2);
+              fr.ovY = swScr.y / OVERFLOW_PIXEL_SCALE - 4;
+              fr.vx = 0;
+              fr.vy = 16;
+              fr.rot = tilt;
+              fr.vRot = fr.rollDir * 1.1;
+            } else if (cfg.desktopOverflow) {
+              fr.poolX = mainSpill.cx - 6;
+            } else {
+              fr.poolX = 370;
+            }
+          }
+        }
+
+        // 2) Draw masked original bottom mossy volcanic rock rim cleanly on top
+        if (rim) {
+          sctx.drawImage(isNight ? rim.night : rim.day, rimDrawX, rimDrawY);
         }
       }
       sim.activeSpillways = spillScreenList;
@@ -854,29 +1261,33 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
           sim.prevWinTop = curWinTop;
           sim.hasPrevRect = true;
 
-          // Measure live Windows 2000 taskbar & ALL interactive buttons/icons inside it!
-          const taskbarEl = document.querySelector('footer[aria-label="任务栏"], .w2k-taskbar') as HTMLElement | null;
-          const floorY = taskbarEl
-            ? Math.round(taskbarEl.getBoundingClientRect().top / OVERFLOW_PIXEL_SCALE)
-            : ph - 14;
-
-          const zones: TaskbarZone[] = [];
-          if (taskbarEl) {
-            const items = taskbarEl.querySelectorAll('button, [role="button"], .w2k-tray');
-            items.forEach((el) => {
-              const r = el.getBoundingClientRect();
-              if (r.width < 4 || r.height < 4) return;
-              // Narrow square buttons (~18-28px wide) are Quick Launch / Tray icons; wider buttons carry text!
-              const isIcon = r.width <= 30;
-              zones.push({
-                x0: Math.round(r.left / OVERFLOW_PIXEL_SCALE),
-                y0: Math.round(r.top / OVERFLOW_PIXEL_SCALE),
-                x1: Math.round(r.right / OVERFLOW_PIXEL_SCALE),
-                y1: Math.round(r.bottom / OVERFLOW_PIXEL_SCALE),
-                kind: isIcon ? 'icon-btn' : 'text-btn',
+          // Cache taskbar & interactive button bounds every 500ms to prevent per-frame DOM layout thrashing
+          if (now - cachedTaskbarRef.lastCheck > 500) {
+            cachedTaskbarRef.lastCheck = now;
+            const taskbarEl = document.querySelector('footer[aria-label="任务栏"], .w2k-taskbar') as HTMLElement | null;
+            cachedTaskbarRef.floorY = taskbarEl
+              ? Math.round(taskbarEl.getBoundingClientRect().top / OVERFLOW_PIXEL_SCALE)
+              : ph - 14;
+            const nextZones: TaskbarZone[] = [];
+            if (taskbarEl) {
+              const items = taskbarEl.querySelectorAll('button, [role="button"], .w2k-tray');
+              items.forEach((el) => {
+                const r = el.getBoundingClientRect();
+                if (r.width < 4 || r.height < 4) return;
+                const isIcon = r.width <= 30;
+                nextZones.push({
+                  x0: Math.round(r.left / OVERFLOW_PIXEL_SCALE),
+                  y0: Math.round(r.top / OVERFLOW_PIXEL_SCALE),
+                  x1: Math.round(r.right / OVERFLOW_PIXEL_SCALE),
+                  y1: Math.round(r.bottom / OVERFLOW_PIXEL_SCALE),
+                  kind: isIcon ? 'icon-btn' : 'text-btn',
+                });
               });
-            });
+            }
+            cachedTaskbarRef.zones = nextZones;
           }
+          const floorY = cachedTaskbarRef.floorY;
+          const zones = cachedTaskbarRef.zones;
 
           const flow = cfg.flowMult;
           const localSpills = cfg.desktopOverflow
@@ -1505,10 +1916,6 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     rafId = requestAnimationFrame(renderFrame);
     return () => {
       cancelAnimationFrame(rafId);
-      if (pcCtrlRef.current === ctrl) {
-        pcCtrlRef.current = null;
-      }
-      ctrl?.dispose();
     };
   }, [portalTarget]);
 
@@ -1711,11 +2118,6 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerLeave}
             onWheel={handleWheel}
-          />
-          <canvas
-            ref={frontRimCanvasRef}
-            className="absolute inset-0 w-full h-full block pointer-events-none"
-            style={{ imageRendering: 'pixelated' }}
           />
         </div>
       </div>

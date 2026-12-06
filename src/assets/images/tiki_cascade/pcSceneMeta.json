@@ -1,0 +1,286 @@
+{
+  "viewWidth": 384,
+  "viewHeight": 224,
+  "worldWidth": 544,
+  "camCenterX": 80,
+  "layers": [
+    {
+      "name": "sky",
+      "width": 397,
+      "height": 224,
+      "parallax": 0.08,
+      "z": 1
+    },
+    {
+      "name": "farPalms",
+      "width": 420,
+      "height": 224,
+      "parallax": 0.22,
+      "z": 0.88
+    },
+    {
+      "name": "tier1",
+      "width": 452,
+      "height": 224,
+      "parallax": 0.42,
+      "z": 0.74
+    },
+    {
+      "name": "tier2Hero",
+      "width": 490,
+      "height": 224,
+      "parallax": 0.66,
+      "z": 0.56
+    },
+    {
+      "name": "tier3Near",
+      "width": 528,
+      "height": 224,
+      "parallax": 0.9,
+      "z": 0.38
+    },
+    {
+      "name": "tier4Front",
+      "width": 557,
+      "height": 224,
+      "parallax": 1.08,
+      "z": 0.24
+    }
+  ],
+  "spouts": [
+    {
+      "id": "tier1_sun_mask",
+      "layer": "tier1",
+      "parallax": 0.42,
+      "z": 0.712,
+      "lx": 131,
+      "ly": 115,
+      "lipW": 8,
+      "splashLx": 131,
+      "splashLy": 137,
+      "scale": 0.8,
+      "arcX": 0,
+      "seed": 401,
+      "boost": 0
+    },
+    {
+      "id": "tier1_obelisk",
+      "layer": "tier1",
+      "parallax": 0.42,
+      "z": 0.712,
+      "lx": 323,
+      "ly": 106,
+      "lipW": 8,
+      "splashLx": 323,
+      "splashLy": 137,
+      "scale": 0.78,
+      "arcX": 0,
+      "seed": 402,
+      "boost": 0
+    },
+    {
+      "id": "hero_tilted_moai",
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.53,
+      "lx": 209,
+      "ly": 134,
+      "lipW": 6,
+      "splashLx": 203,
+      "splashLy": 169,
+      "scale": 1.06,
+      "arcX": -6,
+      "seed": 602,
+      "boost": 0
+    },
+    {
+      "id": "hero_tall_moai",
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.528,
+      "lx": 263,
+      "ly": 124,
+      "lipW": 8,
+      "splashLx": 268,
+      "splashLy": 172,
+      "scale": 1.24,
+      "arcX": 5,
+      "seed": 603,
+      "boost": 0
+    },
+    {
+      "id": "tier3_ku_warrior",
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.35,
+      "lx": 126,
+      "ly": 166,
+      "lipW": 16,
+      "splashLx": 126,
+      "splashLy": 198,
+      "scale": 1.18,
+      "arcX": 0,
+      "seed": 801,
+      "boost": 0
+    },
+    {
+      "id": "tier3_frog_spirit",
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.35,
+      "lx": 390,
+      "ly": 170,
+      "lipW": 22,
+      "splashLx": 390,
+      "splashLy": 198,
+      "scale": 1.16,
+      "arcX": 0,
+      "seed": 802,
+      "boost": 0
+    }
+  ],
+  "lanterns": [
+    {
+      "layer": "tier1",
+      "parallax": 0.42,
+      "z": 0.715,
+      "lx": 342,
+      "ly": 111,
+      "waterY": 125,
+      "scale": 1.08,
+      "seed": 391
+    },
+    {
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.533,
+      "lx": 280,
+      "ly": 139,
+      "waterY": 154,
+      "scale": 1,
+      "seed": 591
+    },
+    {
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.525,
+      "lx": 292,
+      "ly": 142,
+      "waterY": 154,
+      "scale": 1.08,
+      "seed": 610
+    },
+    {
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.354,
+      "lx": 152,
+      "ly": 171,
+      "waterY": 183,
+      "scale": 1,
+      "seed": 791
+    },
+    {
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.354,
+      "lx": 362,
+      "ly": 170,
+      "waterY": 183,
+      "scale": 1.08,
+      "seed": 792
+    }
+  ],
+  "waterBands": [
+    {
+      "layer": "tier1",
+      "parallax": 0.42,
+      "z": 0.76,
+      "y0": 126,
+      "y1": 153,
+      "cell": [
+        10,
+        4
+      ],
+      "alpha": 0.44,
+      "shimmerAmp": 1
+    },
+    {
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.58,
+      "y0": 155,
+      "y1": 182,
+      "cell": [
+        13,
+        5
+      ],
+      "alpha": 0.48,
+      "shimmerAmp": 1
+    },
+    {
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.4,
+      "y0": 184,
+      "y1": 204,
+      "cell": [
+        16,
+        6
+      ],
+      "alpha": 0.56,
+      "shimmerAmp": 1
+    },
+    {
+      "layer": "tier4Front",
+      "parallax": 1.08,
+      "z": 0.26,
+      "y0": 205,
+      "y1": 224,
+      "cell": [
+        18,
+        6
+      ],
+      "alpha": 0.62,
+      "shimmerAmp": 1
+    }
+  ],
+  "floatFlowers": [
+    {
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.568,
+      "lx": 168,
+      "ly": 170,
+      "kind": "red",
+      "seed": 651
+    },
+    {
+      "layer": "tier2Hero",
+      "parallax": 0.66,
+      "z": 0.568,
+      "lx": 322,
+      "ly": 168,
+      "kind": "blue",
+      "seed": 652
+    },
+    {
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.388,
+      "lx": 218,
+      "ly": 197,
+      "kind": "red",
+      "seed": 851
+    },
+    {
+      "layer": "tier3Near",
+      "parallax": 0.9,
+      "z": 0.388,
+      "lx": 310,
+      "ly": 201,
+      "kind": "gold",
+      "seed": 852
+    }
+  ]
+}

@@ -79,7 +79,7 @@ const FLOWER_RED   = rampFrom([0x7a1220, 0xc82236, 0xf24a52, 0xff9890], 4);
 const FLOWER_BLUE  = rampFrom([0x142c7a, 0x2458c4, 0x4692f2, 0x98d4ff], 4);
 
 const DAY_SUN = [1.0, 0.97, 0.88];
-const DAY_ENV = {
+export const DAY_ENV = {
   palette: 'tiki_day',
   loop: T,
   litClamp: 1.06,
@@ -93,7 +93,7 @@ const DAY_ENV = {
 };
 
 const NGT_SUN = [0.95, 0.56, 0.44];
-const NGT_ENV = {
+export const NGT_ENV = {
   palette: 'tiki_night',
   loop: T,
   litClamp: 0.92,
@@ -106,10 +106,10 @@ const NGT_ENV = {
   lights: { dither: 0.015 },
 };
 
-const LANTERN_LIN = hexToLinear(0xff6414);
+export const LANTERN_LIN = hexToLinear(0xff6414);
 
 const registeredPalettes = { day: false, night: false };
-function ensurePalette(mode) {
+export function ensurePalette(mode) {
   const key = mode === 'night' ? 'night' : 'day';
   if (registeredPalettes[key]) return;
   registeredPalettes[key] = true;
@@ -1138,220 +1138,220 @@ function createFallback2DController(canvas, getBakedForMode, initialMode) {
   };
 }
 
+export function bakeTikiCascadeRaw(targetMode) {
+  setFrame(W, H);
+  const key = targetMode === 'night' ? 'night' : 'day';
+  if (BAKED_CACHE[key]) return BAKED_CACHE[key];
+  const isNight = key === 'night';
+  const skyR   = isNight ? NGT_SKY     : DAY_SKY;
+  const cloudR = isNight ? NGT_CLOUD   : DAY_CLOUD;
+  const mtnFR  = isNight ? NGT_MTN_FAR : DAY_MTN_FAR;
+  const mtnMR  = isNight ? NGT_MTN_MID : DAY_MTN_MID;
+  const groveR = isNight ? NGT_GROVE   : DAY_GROVE;
+  const gTrkR  = isNight ? NGT_GTRUNK  : DAY_GTRUNK;
+  const wFar   = isNight ? NGT_W_FAR   : DAY_W_FAR;
+  const wMid   = isNight ? NGT_W_MID   : DAY_W_MID;
+  const wNear  = isNight ? NGT_W_NEAR  : DAY_W_NEAR;
+  const wFront = isNight ? NGT_W_FRONT : DAY_W_FRONT;
+
+  const spouts = [];
+  const lanterns = [];
+  const palmWarps = [];
+  const waterBands = [];
+  const floatFlowers = [];
+
+  const baked = bakeScene({
+    seed: SEED,
+    view: [W, H],
+    size: [WORLD_W, H],
+    layers: LAYERS,
+    stages: [
+      {
+        name: 'sky',
+        paint(ctx) {
+          const pb = ctx.layers.sky;
+          const sx = (x) => x + Math.floor(CAM_CENTER_X * 0.08);
+          paintOrganicSkyAndClouds(pb, skyR, cloudR, isNight);
+          paintVolcanicMountain(pb, sx(76),  125, 102, 82, 1.0, mtnFR, 151, true,  isNight);
+          paintVolcanicMountain(pb, sx(224), 125, 96,  66, 1.0, mtnFR, 152, false, isNight);
+          paintVolcanicMountain(pb, sx(338), 125, 104, 84, 1.0, mtnFR, 153, true,  isNight);
+        },
+      },
+      {
+        name: 'farPalms',
+        paint(ctx) {
+          const pb = ctx.layers.farPalms;
+          const z = 0.88;
+          const sx = (x) => x + Math.floor(CAM_CENTER_X * 0.22);
+          const horizonY = 124;
+          paintVolcanicMountain(pb, sx(26),  horizonY, 86, 68, z + 0.025, mtnMR, 211, false, isNight);
+          paintVolcanicMountain(pb, sx(368), horizonY, 90, 72, z + 0.025, mtnMR, 212, true,  isNight);
+          paintDenseCoastalPalmGrove(pb, horizonY, z, groveR, gTrkR, 240);
+        },
+      },
+      {
+        name: 'tier1',
+        paint(ctx) {
+          const pb = ctx.layers.tier1;
+          const z = 0.74, p = 0.42, waterY = 125;
+          const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
+          const sunX = sx(96);
+          const obeX = sx(292);
+
+          paintWaterTier(pb, waterY, 162, wFar, WATER_Z.tier1, 301, false, isNight);
+
+          paintMossyIslet(pb, sunX, waterY, 46, 13, z, 311);
+          const p1 = paintPalmTree(pb, sunX - 24, waterY - 7, 66, -24, 0.86, z + 0.012, 312, { pose: 'windswept', sweep: 1.15 });
+          palmWarps.push({ layer: 'tier1', ...p1, amp: 1.5 });
+          const sunMouth = paintSunMaskStatue(pb, sunX + 2, waterY - 5, 19, z - 0.004, 313);
+          paintHuggingBoulder(pb, sunX - 18, waterY - 4, 8, 5, z - 0.013, 316, true);
+          paintFernRosette(pb, sunX - 15, waterY - 5, 10, z - 0.016, 314);
+          paintFernRosette(pb, sunX + 20, waterY - 5, 10, z - 0.016, 315);
+          paintTropicalFlower(pb, sunX - 20, waterY - 9, 'blue', z - 0.018);
+
+          paintMossyIslet(pb, obeX, waterY, 46, 13, z, 321);
+          const p2 = paintPalmTree(pb, obeX + 20, waterY - 7, 68, 24, 0.88, z + 0.012, 322, { pose: 'sCurve', sweep: 1.14 });
+          palmWarps.push({ layer: 'tier1', ...p2, amp: 1.5 });
+          const obeMouth = paintObeliskTotem(pb, obeX - 2, waterY - 5, 18, 46, z - 0.004, 323);
+          paintHuggingBoulder(pb, obeX + 14, waterY - 4, 9, 6, z - 0.013, 326, false);
+          paintFernRosette(pb, obeX - 18, waterY - 5, 10, z - 0.016, 324);
+          paintFernRosette(pb, obeX + 18, waterY - 5, 10, z - 0.016, 325);
+          paintSingleDriftwoodLantern(pb, obeX + 17, waterY - 6, 'tall', 1, z - 0.018, isNight, 'tier1', p, waterY, 391, lanterns);
+
+          bakeLagoonReflections(pb, waterY, 18, wFar, WATER_Z.tier1, 330, 0.54);
+          bakeOcclusion(pb, { reach: 4, contact: true, crevice: true, gap: 2 });
+
+          spouts.push(
+            { id: 'tier1_sun_mask', layer: 'tier1', parallax: p, z: z - 0.028, lx: sunMouth.mouthX, ly: sunMouth.mouthY, lipW: sunMouth.lipW, splashLx: sunMouth.mouthX, splashLy: waterY + 12, scale: 0.80, arcX: 0, seed: 401, boost: 0 },
+            { id: 'tier1_obelisk',  layer: 'tier1', parallax: p, z: z - 0.028, lx: obeMouth.mouthX, ly: obeMouth.mouthY, lipW: obeMouth.lipW, splashLx: obeMouth.mouthX, splashLy: waterY + 12, scale: 0.78, arcX: 0, seed: 402, boost: 0 },
+          );
+          waterBands.push({ layer: 'tier1', parallax: p, z: WATER_Z.tier1, y0: waterY + 1, y1: 153, cell: [10, 4], alpha: isNight ? 0.16 : 0.44, shimmerAmp: 1 });
+        },
+      },
+      {
+        name: 'tier2Hero',
+        paint(ctx) {
+          const pb = ctx.layers.tier2Hero;
+          const z = 0.56, p = 0.66, waterY = 154;
+          const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
+          const centerX = sx(194);
+
+          paintWaterTier(pb, waterY, 192, wMid, WATER_Z.tier2Hero, 501, false, isNight);
+          paintMossyIslet(pb, centerX, waterY, 84, 18, z, 510);
+
+          const hp1 = paintPalmTree(pb, centerX - 58, waterY - 8, 80, -26, 0.98, z + 0.016, 511, { pose: 'windswept', sweep: 1.15 });
+          const hp2 = paintPalmTree(pb, centerX + 54, waterY - 8, 82,  22, 1.00, z + 0.016, 512, { pose: 'arch',      sweep: 1.12 });
+          const hp3 = paintPalmTree(pb, centerX + 20, waterY - 12, 98, 18, 1.04, z + 0.020, 513, { pose: 'sCurve',    sweep: 1.10 });
+          palmWarps.push(
+            { layer: 'tier2Hero', ...hp1, amp: 2.0 },
+            { layer: 'tier2Hero', ...hp2, amp: 2.0 },
+            { layer: 'tier2Hero', ...hp3, amp: 2.2 },
+          );
+
+          const tiltMouth = paintMoaiStatue(pb, centerX - 34, waterY - 7, 26, 56, -0.24, z - 0.004, 514);
+          const tallMouth = paintMoaiStatue(pb, centerX + 16, waterY - 8, 34, 88,  0.06, z - 0.007, 515);
+
+          paintHuggingBoulder(pb, centerX - 10, waterY - 6, 15, 9, z - 0.014, 516, false);
+          paintHuggingBoulder(pb, centerX + 42, waterY - 6, 14, 8, z - 0.014, 526, true);
+          paintFernRosette(pb, centerX - 52, waterY - 5, 13, z - 0.017, 517);
+          paintFernRosette(pb, centerX + 44, waterY - 6, 14, z - 0.017, 519);
+
+          paintRealGrowingPineapple(pb, centerX - 10, waterY - 7, z - 0.018);
+          paintTropicalFlower(pb, centerX - 50, waterY - 9, 'red', z - 0.019);
+          paintLanternCluster(pb, centerX + 40, waterY - 6, z - 0.020, isNight, 'tier2Hero', p, waterY, 591, lanterns);
+
+          // Subtle outer edge islets so wide dragging pan feels lush all the way across!
+          const farL = sx(-24), farR = sx(412);
+          paintMossyIslet(pb, farL, waterY, 34, 13, z, 581);
+          paintPalmTree(pb, farL - 6, waterY - 7, 68, -16, 0.88, z + 0.014, 582, { pose: 'arch', sweep: 1.1 });
+          paintMossyIslet(pb, farR, waterY, 34, 13, z, 583);
+          paintPalmTree(pb, farR + 6, waterY - 7, 68, 16, 0.88, z + 0.014, 584, { pose: 'windswept', sweep: 1.1 });
+
+          bakeLagoonReflections(pb, waterY, 22, wMid, WATER_Z.tier2Hero, 540, 0.50);
+          bakeOcclusion(pb, { reach: 5, contact: true, crevice: true, gap: 2 });
+
+          spouts.push(
+            { id: 'hero_tilted_moai', layer: 'tier2Hero', parallax: p, z: z - 0.030, lx: tiltMouth.mouthX, ly: tiltMouth.mouthY, lipW: tiltMouth.lipW, splashLx: tiltMouth.mouthX - 6, splashLy: waterY + 15, scale: 1.06, arcX: -6, seed: 602, boost: 0 },
+            { id: 'hero_tall_moai',   layer: 'tier2Hero', parallax: p, z: z - 0.032, lx: tallMouth.mouthX, ly: tallMouth.mouthY, lipW: tallMouth.lipW, splashLx: tallMouth.mouthX + 5, splashLy: waterY + 18, scale: 1.24, arcX: 5,  seed: 603, boost: 0 },
+          );
+          waterBands.push({ layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero, y0: waterY + 1, y1: 182, cell: [13, 5], alpha: isNight ? 0.20 : 0.48, shimmerAmp: 1 });
+          floatFlowers.push(
+            { layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero - 0.012, lx: centerX - 78, ly: waterY + 16, kind: 'red',  seed: 651 },
+            { layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero - 0.012, lx: centerX + 76, ly: waterY + 14, kind: 'blue', seed: 652 },
+          );
+        },
+      },
+      {
+        name: 'tier3Near',
+        paint(ctx) {
+          const pb = ctx.layers.tier3Near;
+          const z = 0.38, p = 0.90, waterY = 183;
+          const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
+          const kuX   = sx(58);
+          const frogX = sx(316);
+
+          paintWaterTier(pb, waterY, 216, wNear, WATER_Z.tier3Near, 701, false, isNight);
+
+          paintMossyIslet(pb, kuX, waterY, 58, 15, z, 710);
+          const kp = paintPalmTree(pb, kuX - 38, waterY - 7, 94, -18, 1.08, z + 0.014, 711, { pose: 'sCurve', sweep: 1.14 });
+          palmWarps.push({ layer: 'tier3Near', ...kp, amp: 2.3 });
+          const kuMouth = paintKuWarriorStatue(pb, kuX - 4, waterY - 5, 36, 56, z - 0.005, 712);
+          paintHuggingBoulder(pb, kuX - 28, waterY - 5, 11, 7, z - 0.013, 715, false);
+          paintHuggingBoulder(pb, kuX + 22, waterY - 5, 13, 8, z - 0.013, 716, true);
+          paintFernRosette(pb, kuX - 30, waterY - 5, 13, z - 0.016, 713);
+          paintFernRosette(pb, kuX + 28, waterY - 5, 13, z - 0.016, 714);
+          paintBirdOfParadise(pb, kuX + 36, waterY - 6, 1, z - 0.018);
+          paintSingleDriftwoodLantern(pb, kuX + 22, waterY - 6, 'squat', -1, z - 0.019, isNight, 'tier3Near', p, waterY, 791, lanterns);
+
+          paintMossyIslet(pb, frogX, waterY, 60, 15, z, 720);
+          const fp = paintPalmTree(pb, frogX + 38, waterY - 7, 94, 18, 1.08, z + 0.014, 721, { pose: 'windswept', sweep: 1.18 });
+          palmWarps.push({ layer: 'tier3Near', ...fp, amp: 2.3 });
+          const frogMouth = paintFrogSpiritStatue(pb, frogX + 2, waterY - 4, 48, 38, z - 0.005, 722);
+          paintHuggingBoulder(pb, frogX - 28, waterY - 4, 13, 8, z - 0.013, 725, true);
+          paintHuggingBoulder(pb, frogX + 28, waterY - 4, 11, 6, z - 0.013, 726, false);
+          paintFernRosette(pb, frogX - 34, waterY - 5, 13, z - 0.016, 723);
+          paintFernRosette(pb, frogX + 28, waterY - 5, 13, z - 0.016, 724);
+          paintBirdOfParadise(pb, frogX - 42, waterY - 6, -1, z - 0.018);
+          paintTropicalFlower(pb, frogX - 36, waterY - 8, 'blue', z - 0.018);
+          paintSingleDriftwoodLantern(pb, frogX - 26, waterY - 5, 'tall', 1, z - 0.019, isNight, 'tier3Near', p, waterY, 792, lanterns);
+
+          bakeLagoonReflections(pb, waterY, 20, wNear, WATER_Z.tier3Near, 730, 0.46);
+          bakeOcclusion(pb, { reach: 5, contact: true, crevice: true, gap: 2 });
+
+          spouts.push(
+            { id: 'tier3_ku_warrior',  layer: 'tier3Near', parallax: p, z: z - 0.030, lx: kuMouth.mouthX,   ly: kuMouth.mouthY,   lipW: kuMouth.lipW,   splashLx: kuMouth.mouthX,   splashLy: waterY + 15, scale: 1.18, arcX: 0, seed: 801, boost: 0 },
+            { id: 'tier3_frog_spirit', layer: 'tier3Near', parallax: p, z: z - 0.030, lx: frogMouth.mouthX, ly: frogMouth.mouthY, lipW: frogMouth.lipW, splashLx: frogMouth.mouthX, splashLy: waterY + 15, scale: 1.16, arcX: 0, seed: 802, boost: 0 },
+          );
+          waterBands.push({ layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near, y0: waterY + 1, y1: 204, cell: [16, 6], alpha: isNight ? 0.22 : 0.56, shimmerAmp: 1 });
+          floatFlowers.push(
+            { layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near - 0.012, lx: sx(146), ly: waterY + 14, kind: 'red',  seed: 851 },
+            { layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near - 0.012, lx: sx(238), ly: waterY + 18, kind: 'gold', seed: 852 },
+          );
+        },
+      },
+      {
+        name: 'tier4Front',
+        paint(ctx) {
+          const pb = ctx.layers.tier4Front;
+          const p = 1.08, waterY = 204;
+          paintWaterTier(pb, waterY, H, wFront, WATER_Z.tier4Front, 901, true, isNight);
+          waterBands.push({ layer: 'tier4Front', parallax: p, z: WATER_Z.tier4Front, y0: waterY + 1, y1: H, cell: [18, 6], alpha: isNight ? 0.26 : 0.62, shimmerAmp: 1 });
+        },
+      },
+    ],
+  });
+
+  const entry = { baked, spouts, lanterns, palmWarps, waterBands, floatFlowers };
+  BAKED_CACHE[key] = entry;
+  return entry;
+}
+
 export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
   const S = setFrame(W, H);
   ensurePalette(initialMode);
   canvas.width = W;
   canvas.height = H;
-
-  const getBakedForMode = (targetMode) => {
-    const key = targetMode === 'night' ? 'night' : 'day';
-    if (BAKED_CACHE[key]) return BAKED_CACHE[key];
-    const isNight = key === 'night';
-    const skyR   = isNight ? NGT_SKY     : DAY_SKY;
-    const cloudR = isNight ? NGT_CLOUD   : DAY_CLOUD;
-    const mtnFR  = isNight ? NGT_MTN_FAR : DAY_MTN_FAR;
-    const mtnMR  = isNight ? NGT_MTN_MID : DAY_MTN_MID;
-    const groveR = isNight ? NGT_GROVE   : DAY_GROVE;
-    const gTrkR  = isNight ? NGT_GTRUNK  : DAY_GTRUNK;
-    const wFar   = isNight ? NGT_W_FAR   : DAY_W_FAR;
-    const wMid   = isNight ? NGT_W_MID   : DAY_W_MID;
-    const wNear  = isNight ? NGT_W_NEAR  : DAY_W_NEAR;
-    const wFront = isNight ? NGT_W_FRONT : DAY_W_FRONT;
-
-    const spouts = [];
-    const lanterns = [];
-    const palmWarps = [];
-    const waterBands = [];
-    const floatFlowers = [];
-
-    const baked = bakeScene({
-      seed: SEED,
-      view: [W, H],
-      size: [WORLD_W, H],
-      layers: LAYERS,
-      stages: [
-        {
-          name: 'sky',
-          paint(ctx) {
-            const pb = ctx.layers.sky;
-            const sx = (x) => x + Math.floor(CAM_CENTER_X * 0.08);
-            paintOrganicSkyAndClouds(pb, skyR, cloudR, isNight);
-            paintVolcanicMountain(pb, sx(76),  125, 102, 82, 1.0, mtnFR, 151, true,  isNight);
-            paintVolcanicMountain(pb, sx(224), 125, 96,  66, 1.0, mtnFR, 152, false, isNight);
-            paintVolcanicMountain(pb, sx(338), 125, 104, 84, 1.0, mtnFR, 153, true,  isNight);
-          },
-        },
-        {
-          name: 'farPalms',
-          paint(ctx) {
-            const pb = ctx.layers.farPalms;
-            const z = 0.88;
-            const sx = (x) => x + Math.floor(CAM_CENTER_X * 0.22);
-            const horizonY = 124;
-            paintVolcanicMountain(pb, sx(26),  horizonY, 86, 68, z + 0.025, mtnMR, 211, false, isNight);
-            paintVolcanicMountain(pb, sx(368), horizonY, 90, 72, z + 0.025, mtnMR, 212, true,  isNight);
-            paintDenseCoastalPalmGrove(pb, horizonY, z, groveR, gTrkR, 240);
-          },
-        },
-        {
-          name: 'tier1',
-          paint(ctx) {
-            const pb = ctx.layers.tier1;
-            const z = 0.74, p = 0.42, waterY = 125;
-            const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
-            const sunX = sx(96);
-            const obeX = sx(292);
-
-            paintWaterTier(pb, waterY, 162, wFar, WATER_Z.tier1, 301, false, isNight);
-
-            paintMossyIslet(pb, sunX, waterY, 46, 13, z, 311);
-            const p1 = paintPalmTree(pb, sunX - 24, waterY - 7, 66, -24, 0.86, z + 0.012, 312, { pose: 'windswept', sweep: 1.15 });
-            palmWarps.push({ layer: 'tier1', ...p1, amp: 1.5 });
-            const sunMouth = paintSunMaskStatue(pb, sunX + 2, waterY - 5, 19, z - 0.004, 313);
-            paintHuggingBoulder(pb, sunX - 18, waterY - 4, 8, 5, z - 0.013, 316, true);
-            paintFernRosette(pb, sunX - 15, waterY - 5, 10, z - 0.016, 314);
-            paintFernRosette(pb, sunX + 20, waterY - 5, 10, z - 0.016, 315);
-            paintTropicalFlower(pb, sunX - 20, waterY - 9, 'blue', z - 0.018);
-
-            paintMossyIslet(pb, obeX, waterY, 46, 13, z, 321);
-            const p2 = paintPalmTree(pb, obeX + 20, waterY - 7, 68, 24, 0.88, z + 0.012, 322, { pose: 'sCurve', sweep: 1.14 });
-            palmWarps.push({ layer: 'tier1', ...p2, amp: 1.5 });
-            const obeMouth = paintObeliskTotem(pb, obeX - 2, waterY - 5, 18, 46, z - 0.004, 323);
-            paintHuggingBoulder(pb, obeX + 14, waterY - 4, 9, 6, z - 0.013, 326, false);
-            paintFernRosette(pb, obeX - 18, waterY - 5, 10, z - 0.016, 324);
-            paintFernRosette(pb, obeX + 18, waterY - 5, 10, z - 0.016, 325);
-            paintSingleDriftwoodLantern(pb, obeX + 17, waterY - 6, 'tall', 1, z - 0.018, isNight, 'tier1', p, waterY, 391, lanterns);
-
-            bakeLagoonReflections(pb, waterY, 18, wFar, WATER_Z.tier1, 330, 0.54);
-            bakeOcclusion(pb, { reach: 4, contact: true, crevice: true, gap: 2 });
-
-            spouts.push(
-              { id: 'tier1_sun_mask', layer: 'tier1', parallax: p, z: z - 0.028, lx: sunMouth.mouthX, ly: sunMouth.mouthY, lipW: sunMouth.lipW, splashLx: sunMouth.mouthX, splashLy: waterY + 12, scale: 0.80, arcX: 0, seed: 401, boost: 0 },
-              { id: 'tier1_obelisk',  layer: 'tier1', parallax: p, z: z - 0.028, lx: obeMouth.mouthX, ly: obeMouth.mouthY, lipW: obeMouth.lipW, splashLx: obeMouth.mouthX, splashLy: waterY + 12, scale: 0.78, arcX: 0, seed: 402, boost: 0 },
-            );
-            waterBands.push({ layer: 'tier1', parallax: p, z: WATER_Z.tier1, y0: waterY + 1, y1: 153, cell: [10, 4], alpha: isNight ? 0.16 : 0.44, shimmerAmp: 1 });
-          },
-        },
-        {
-          name: 'tier2Hero',
-          paint(ctx) {
-            const pb = ctx.layers.tier2Hero;
-            const z = 0.56, p = 0.66, waterY = 154;
-            const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
-            const centerX = sx(194);
-
-            paintWaterTier(pb, waterY, 192, wMid, WATER_Z.tier2Hero, 501, false, isNight);
-            paintMossyIslet(pb, centerX, waterY, 84, 18, z, 510);
-
-            const hp1 = paintPalmTree(pb, centerX - 58, waterY - 8, 80, -26, 0.98, z + 0.016, 511, { pose: 'windswept', sweep: 1.15 });
-            const hp2 = paintPalmTree(pb, centerX + 54, waterY - 8, 82,  22, 1.00, z + 0.016, 512, { pose: 'arch',      sweep: 1.12 });
-            const hp3 = paintPalmTree(pb, centerX + 20, waterY - 12, 98, 18, 1.04, z + 0.020, 513, { pose: 'sCurve',    sweep: 1.10 });
-            palmWarps.push(
-              { layer: 'tier2Hero', ...hp1, amp: 2.0 },
-              { layer: 'tier2Hero', ...hp2, amp: 2.0 },
-              { layer: 'tier2Hero', ...hp3, amp: 2.2 },
-            );
-
-            const tiltMouth = paintMoaiStatue(pb, centerX - 34, waterY - 7, 26, 56, -0.24, z - 0.004, 514);
-            const tallMouth = paintMoaiStatue(pb, centerX + 16, waterY - 8, 34, 88,  0.06, z - 0.007, 515);
-
-            paintHuggingBoulder(pb, centerX - 10, waterY - 6, 15, 9, z - 0.014, 516, false);
-            paintHuggingBoulder(pb, centerX + 42, waterY - 6, 14, 8, z - 0.014, 526, true);
-            paintFernRosette(pb, centerX - 52, waterY - 5, 13, z - 0.017, 517);
-            paintFernRosette(pb, centerX + 44, waterY - 6, 14, z - 0.017, 519);
-
-            paintRealGrowingPineapple(pb, centerX - 10, waterY - 7, z - 0.018);
-            paintTropicalFlower(pb, centerX - 50, waterY - 9, 'red', z - 0.019);
-            paintLanternCluster(pb, centerX + 40, waterY - 6, z - 0.020, isNight, 'tier2Hero', p, waterY, 591, lanterns);
-
-            // Subtle outer edge islets so wide dragging pan feels lush all the way across!
-            const farL = sx(-24), farR = sx(412);
-            paintMossyIslet(pb, farL, waterY, 34, 13, z, 581);
-            paintPalmTree(pb, farL - 6, waterY - 7, 68, -16, 0.88, z + 0.014, 582, { pose: 'arch', sweep: 1.1 });
-            paintMossyIslet(pb, farR, waterY, 34, 13, z, 583);
-            paintPalmTree(pb, farR + 6, waterY - 7, 68, 16, 0.88, z + 0.014, 584, { pose: 'windswept', sweep: 1.1 });
-
-            bakeLagoonReflections(pb, waterY, 22, wMid, WATER_Z.tier2Hero, 540, 0.50);
-            bakeOcclusion(pb, { reach: 5, contact: true, crevice: true, gap: 2 });
-
-            spouts.push(
-              { id: 'hero_tilted_moai', layer: 'tier2Hero', parallax: p, z: z - 0.030, lx: tiltMouth.mouthX, ly: tiltMouth.mouthY, lipW: tiltMouth.lipW, splashLx: tiltMouth.mouthX - 6, splashLy: waterY + 15, scale: 1.06, arcX: -6, seed: 602, boost: 0 },
-              { id: 'hero_tall_moai',   layer: 'tier2Hero', parallax: p, z: z - 0.032, lx: tallMouth.mouthX, ly: tallMouth.mouthY, lipW: tallMouth.lipW, splashLx: tallMouth.mouthX + 5, splashLy: waterY + 18, scale: 1.24, arcX: 5,  seed: 603, boost: 0 },
-            );
-            waterBands.push({ layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero, y0: waterY + 1, y1: 182, cell: [13, 5], alpha: isNight ? 0.20 : 0.48, shimmerAmp: 1 });
-            floatFlowers.push(
-              { layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero - 0.012, lx: centerX - 78, ly: waterY + 16, kind: 'red',  seed: 651 },
-              { layer: 'tier2Hero', parallax: p, z: WATER_Z.tier2Hero - 0.012, lx: centerX + 76, ly: waterY + 14, kind: 'blue', seed: 652 },
-            );
-          },
-        },
-        {
-          name: 'tier3Near',
-          paint(ctx) {
-            const pb = ctx.layers.tier3Near;
-            const z = 0.38, p = 0.90, waterY = 183;
-            const sx = (x) => x + Math.floor(CAM_CENTER_X * p);
-            const kuX   = sx(58);
-            const frogX = sx(316);
-
-            paintWaterTier(pb, waterY, 216, wNear, WATER_Z.tier3Near, 701, false, isNight);
-
-            paintMossyIslet(pb, kuX, waterY, 58, 15, z, 710);
-            const kp = paintPalmTree(pb, kuX - 38, waterY - 7, 94, -18, 1.08, z + 0.014, 711, { pose: 'sCurve', sweep: 1.14 });
-            palmWarps.push({ layer: 'tier3Near', ...kp, amp: 2.3 });
-            const kuMouth = paintKuWarriorStatue(pb, kuX - 4, waterY - 5, 36, 56, z - 0.005, 712);
-            paintHuggingBoulder(pb, kuX - 28, waterY - 5, 11, 7, z - 0.013, 715, false);
-            paintHuggingBoulder(pb, kuX + 22, waterY - 5, 13, 8, z - 0.013, 716, true);
-            paintFernRosette(pb, kuX - 30, waterY - 5, 13, z - 0.016, 713);
-            paintFernRosette(pb, kuX + 28, waterY - 5, 13, z - 0.016, 714);
-            paintBirdOfParadise(pb, kuX + 36, waterY - 6, 1, z - 0.018);
-            paintSingleDriftwoodLantern(pb, kuX + 22, waterY - 6, 'squat', -1, z - 0.019, isNight, 'tier3Near', p, waterY, 791, lanterns);
-
-            paintMossyIslet(pb, frogX, waterY, 60, 15, z, 720);
-            const fp = paintPalmTree(pb, frogX + 38, waterY - 7, 94, 18, 1.08, z + 0.014, 721, { pose: 'windswept', sweep: 1.18 });
-            palmWarps.push({ layer: 'tier3Near', ...fp, amp: 2.3 });
-            const frogMouth = paintFrogSpiritStatue(pb, frogX + 2, waterY - 4, 48, 38, z - 0.005, 722);
-            paintHuggingBoulder(pb, frogX - 28, waterY - 4, 13, 8, z - 0.013, 725, true);
-            paintHuggingBoulder(pb, frogX + 28, waterY - 4, 11, 6, z - 0.013, 726, false);
-            paintFernRosette(pb, frogX - 34, waterY - 5, 13, z - 0.016, 723);
-            paintFernRosette(pb, frogX + 28, waterY - 5, 13, z - 0.016, 724);
-            paintBirdOfParadise(pb, frogX - 42, waterY - 6, -1, z - 0.018);
-            paintTropicalFlower(pb, frogX - 36, waterY - 8, 'blue', z - 0.018);
-            paintSingleDriftwoodLantern(pb, frogX - 26, waterY - 5, 'tall', 1, z - 0.019, isNight, 'tier3Near', p, waterY, 792, lanterns);
-
-            bakeLagoonReflections(pb, waterY, 20, wNear, WATER_Z.tier3Near, 730, 0.46);
-            bakeOcclusion(pb, { reach: 5, contact: true, crevice: true, gap: 2 });
-
-            spouts.push(
-              { id: 'tier3_ku_warrior',  layer: 'tier3Near', parallax: p, z: z - 0.030, lx: kuMouth.mouthX,   ly: kuMouth.mouthY,   lipW: kuMouth.lipW,   splashLx: kuMouth.mouthX,   splashLy: waterY + 15, scale: 1.18, arcX: 0, seed: 801, boost: 0 },
-              { id: 'tier3_frog_spirit', layer: 'tier3Near', parallax: p, z: z - 0.030, lx: frogMouth.mouthX, ly: frogMouth.mouthY, lipW: frogMouth.lipW, splashLx: frogMouth.mouthX, splashLy: waterY + 15, scale: 1.16, arcX: 0, seed: 802, boost: 0 },
-            );
-            waterBands.push({ layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near, y0: waterY + 1, y1: 204, cell: [16, 6], alpha: isNight ? 0.22 : 0.56, shimmerAmp: 1 });
-            floatFlowers.push(
-              { layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near - 0.012, lx: sx(146), ly: waterY + 14, kind: 'red',  seed: 851 },
-              { layer: 'tier3Near', parallax: p, z: WATER_Z.tier3Near - 0.012, lx: sx(238), ly: waterY + 18, kind: 'gold', seed: 852 },
-            );
-          },
-        },
-        {
-          name: 'tier4Front',
-          paint(ctx) {
-            const pb = ctx.layers.tier4Front;
-            const p = 1.08, waterY = 204;
-            // Hybrid reuse: paint ONLY the luminous bright sky-aquamarine Tier 4 brink water here;
-            // the original tc_layer5_pool4_front.png mossy rock rim + spillway gap overlays seamlessly on top!
-            paintWaterTier(pb, waterY, H, wFront, WATER_Z.tier4Front, 901, true, isNight);
-            waterBands.push({ layer: 'tier4Front', parallax: p, z: WATER_Z.tier4Front, y0: waterY + 1, y1: H, cell: [18, 6], alpha: isNight ? 0.26 : 0.62, shimmerAmp: 1 });
-          },
-        },
-      ],
-    });
-
-    const entry = { baked, spouts, lanterns, palmWarps, waterBands, floatFlowers };
-    BAKED_CACHE[key] = entry;
-    return entry;
-  };
+  const getBakedForMode = bakeTikiCascadeRaw;
 
   let renderer = null;
   try {
