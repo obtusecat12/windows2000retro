@@ -37,8 +37,8 @@ const IS_SOFTWARE_GL = (() => {
 })();
 
 const TIKI_BAR_MODEL_URL = '/models/royal-hawaii/tiki_bar_table_ps2.glb';
-/** Exact flat mahogany countertop height fraction of tiki_bar_table_ps2.glb (0.590 / 0.742) */
-const BAR_COUNTERTOP_HEIGHT_RATIO = 0.7951;
+/** Exact flat mahogany countertop height fraction of v2 tiki_bar_table_ps2.glb (0.6069 / 0.7416) */
+const BAR_COUNTERTOP_HEIGHT_RATIO = 0.8184;
 const BAR_TARGET_WIDTH = 4.95;
 
 function applyVertexGradient(
@@ -164,7 +164,7 @@ const PS2_POST_FRAG = /* glsl */ `
       highlight(vUv + vec2(0.0, blurStep.y)) +
       highlight(vUv - vec2(0.0, blurStep.y))
     ) * 0.25;
-    vec3 lifted = pow(clamp(col.rgb, 0.0, 1.0), vec3(0.94));
+    vec3 lifted = pow(clamp(col.rgb, 0.0, 1.0), vec3(0.98));
     vec3 glow = lifted + bloom * uBloomStrength;
     vec2 px = floor(vUv * uResolution);
     float dither = (bayer4x4(px) - 0.5) / 56.0;
@@ -466,11 +466,12 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     const width = Math.max(240, container.clientWidth || 640);
     const height = Math.max(180, container.clientHeight || 420);
 
-    // Slightly elevated top-down PS2 camera framing each hero cocktail + carved bar ledge + ocean vista
-    const camera = new THREE.PerspectiveCamera(24.5, width / height, 0.1, 88);
-    const baseCamY = 1.54;
-    const baseCamZ = 3.42;
-    const baseLookY = 0.48;
+    // Slightly elevated top-down PS2 camera framing each cocktail, translucent glass foot,
+    // AND the full carved front mahogany sunflower/vine frieze across the lower bar facade
+    const camera = new THREE.PerspectiveCamera(25.5, width / height, 0.1, 88);
+    const baseCamY = 1.34;
+    const baseCamZ = 4.55;
+    const baseLookY = 0.04;
     camera.position.set(simRef.current.camXCurr, baseCamY, baseCamZ);
     camera.lookAt(simRef.current.lookXCurr, baseLookY, simRef.current.lookZCurr);
 
@@ -625,8 +626,8 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
             if (mat.map) {
               mat.emissiveMap = mat.map;
               mat.emissive = new THREE.Color(0xffffff);
-              // Showcase baked Cycles GI/AO warmly while reacting to noon/sunset/torch lights
-              mat.emissiveIntensity = isBarTable ? 0.56 : 0.52;
+              // Showcase neutral baked Cycles GI/AO cleanly without washing out colors
+              mat.emissiveIntensity = isBarTable ? 0.42 : 0.38;
             }
           }
           mat.needsUpdate = true;
@@ -648,13 +649,18 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     oceanRimLight.position.set(-3.4, 3.6, -5.0);
     scene.add(oceanRimLight);
 
-    const barKeyFill = new THREE.PointLight(0xffd6a2, 1.55, 11, 1.2);
+    const barKeyFill = new THREE.PointLight(0xfcfdff, 0.72, 11, 1.2);
     barKeyFill.position.set(-1.15, 1.45, 2.75);
     scene.add(barKeyFill);
 
-    const barRightFill = new THREE.PointLight(0xffe2b5, 1.45, 11, 1.2);
+    const barRightFill = new THREE.PointLight(0xf8fbff, 0.72, 11, 1.2);
     barRightFill.position.set(1.45, 1.45, 2.75);
     scene.add(barRightFill);
+
+    // Clean front neutral fill aimed at the carved sunflower/vine frieze under the countertop overhang
+    const barFriezeFill = new THREE.DirectionalLight(0xfcfdff, 0.95);
+    barFriezeFill.position.set(0.0, 0.35, 4.6);
+    scene.add(barFriezeFill);
 
     const leftTorchLight = new THREE.PointLight(0xff9230, 1.0, 12, 1.3);
     leftTorchLight.position.set(-2.95, 1.4, -1.25);
@@ -977,18 +983,20 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       if (mood === 'noon') {
         skyCylMat.map = textures.skyNoon;
         skyCylMat.color.setHex(0xffffff);
-        scene.background = new THREE.Color(0x4eb8f0);
+        scene.background = new THREE.Color(0x52bcf0);
         scene.fog = new THREE.Fog(0x9be2fa, 18, 46);
-        hemiLight.color.setHex(0xe8f8ff);
-        hemiLight.groundColor.setHex(0xb27745);
-        hemiLight.intensity = 1.48;
-        sunLight.color.setHex(0xfff5dc);
-        sunLight.intensity = 1.88;
-        sunLight.position.set(4.4, 7.8, 4.5);
-        oceanRimLight.color.setHex(0x7beeff);
-        oceanRimLight.intensity = 0.92;
-        barKeyFill.color.setHex(0xffd6a2);
-        barKeyFill.intensity = 1.55;
+        hemiLight.color.setHex(0xf2faff);
+        hemiLight.groundColor.setHex(0x99958d);
+        hemiLight.intensity = 1.35;
+        sunLight.color.setHex(0xffffff);
+        sunLight.intensity = 1.48;
+        sunLight.position.set(2.4, 6.8, 5.4);
+        oceanRimLight.color.setHex(0xa8f2ff);
+        oceanRimLight.intensity = 0.72;
+        barKeyFill.color.setHex(0xfcfdff);
+        barKeyFill.intensity = 0.72;
+        barRightFill.color.setHex(0xf8fbff);
+        barRightFill.intensity = 0.72;
         oceanMat.color.setHex(0x3ce4fa);
         oceanMat.specular.setHex(0xe6feff);
         oceanMat.emissive.setHex(0x092c38);
@@ -1000,16 +1008,18 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         skyCylMat.color.setHex(0xffe6d8);
         scene.background = new THREE.Color(0xcc6b52);
         scene.fog = new THREE.Fog(0xd88c72, 18, 46);
-        hemiLight.color.setHex(0xffbe94);
-        hemiLight.groundColor.setHex(0x7a4220);
-        hemiLight.intensity = 1.24;
-        sunLight.color.setHex(0xffa458);
-        sunLight.intensity = 1.65;
-        sunLight.position.set(-5.2, 3.8, 3.2);
-        oceanRimLight.color.setHex(0xff8e68);
-        oceanRimLight.intensity = 0.88;
-        barKeyFill.color.setHex(0xffa85e);
-        barKeyFill.intensity = 1.22;
+        hemiLight.color.setHex(0xffc9a6);
+        hemiLight.groundColor.setHex(0x80543a);
+        hemiLight.intensity = 1.22;
+        sunLight.color.setHex(0xffb878);
+        sunLight.intensity = 1.52;
+        sunLight.position.set(-4.8, 3.8, 3.8);
+        oceanRimLight.color.setHex(0xffa682);
+        oceanRimLight.intensity = 0.8;
+        barKeyFill.color.setHex(0xffc48e);
+        barKeyFill.intensity = 0.92;
+        barRightFill.color.setHex(0xffcc9a);
+        barRightFill.intensity = 0.85;
         oceanMat.color.setHex(0x6eb8cc);
         oceanMat.specular.setHex(0xffcf87);
         oceanMat.emissive.setHex(0x3c798c);
@@ -1021,16 +1031,18 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         skyCylMat.color.setHex(0x5a7bc2);
         scene.background = new THREE.Color(0x1e305a);
         scene.fog = new THREE.Fog(0x364f78, 15, 44);
-        hemiLight.color.setHex(0x88abef);
-        hemiLight.groundColor.setHex(0x693e22);
-        hemiLight.intensity = 1.08;
-        sunLight.color.setHex(0xb4d2ff);
-        sunLight.intensity = 1.05;
-        sunLight.position.set(2.8, 5.4, 2.8);
-        oceanRimLight.color.setHex(0x5aa4ea);
-        oceanRimLight.intensity = 0.85;
-        barKeyFill.color.setHex(0xffae58);
-        barKeyFill.intensity = 1.75;
+        hemiLight.color.setHex(0x98b8f2);
+        hemiLight.groundColor.setHex(0x5e4a3b);
+        hemiLight.intensity = 1.05;
+        sunLight.color.setHex(0xc4dcff);
+        sunLight.intensity = 1.02;
+        sunLight.position.set(2.8, 5.4, 3.2);
+        oceanRimLight.color.setHex(0x66b0f0);
+        oceanRimLight.intensity = 0.82;
+        barKeyFill.color.setHex(0xffbe78);
+        barKeyFill.intensity = 1.25;
+        barRightFill.color.setHex(0xffc88a);
+        barRightFill.intensity = 1.15;
         oceanMat.color.setHex(0x5c9dc2);
         oceanMat.specular.setHex(0xffc782);
         oceanMat.emissive.setHex(0x285678);
@@ -1041,9 +1053,9 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
       sandMat.map = mood === 'noon' ? textures.sand : textures.wetSand;
       sandMat.needsUpdate = true;
-      beachFireLight.intensity = mood === 'torch' ? 1.85 : mood === 'sunset' ? 0.85 : 0.24;
+      beachFireLight.intensity = mood === 'torch' ? 1.85 : mood === 'sunset' ? 0.85 : 0.08;
       postMat.uniforms.uBloomStrength.value =
-        mood === 'torch' ? 0.24 : mood === 'sunset' ? 0.19 : 0.12;
+        mood === 'torch' ? 0.22 : mood === 'sunset' ? 0.16 : 0.08;
       skyCylMat.needsUpdate = true;
     };
 
@@ -1214,7 +1226,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
       const flickA = Math.sin(elapsed * 11) * 0.16 + Math.cos(elapsed * 17) * 0.08;
       const flickB = Math.cos(elapsed * 10) * 0.16 + Math.sin(elapsed * 18) * 0.08;
-      const baseTorchI = sim.beachTime === 'torch' ? 3.2 : sim.beachTime === 'sunset' ? 1.45 : 0.6;
+      const baseTorchI = sim.beachTime === 'torch' ? 3.0 : sim.beachTime === 'sunset' ? 1.25 : 0.04;
       leftTorchLight.intensity = baseTorchI + flickA * baseTorchI * 0.35;
       rightTorchLight.intensity = baseTorchI + flickB * baseTorchI * 0.35;
       const beachFireBase = sim.beachTime === 'torch' ? 2.15 : sim.beachTime === 'sunset' ? 0.95 : 0.28;
