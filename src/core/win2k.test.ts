@@ -538,5 +538,107 @@ test('PalmBathRadiosityBaker: 12-bounce progressive diffuse radiosity converges 
   assert.equal(underTubFloor[1] < floorOpen[1] - 0.06, true);
 });
 
+import {
+  WIN2K_GRID_CELL_H,
+  WIN2K_GRID_CELL_W,
+  WIN2K_GRID_ORIGIN_X,
+  WIN2K_GRID_ORIGIN_Y,
+  WIN2K_ICON_SIZE,
+  WIN2K_TASKBAR_HEIGHT,
+  cellToPixel,
+  computeAutoArrangedPositions,
+  getGridDimensions,
+  moveIconsOnDesktop,
+  reconcileDesktopPositions,
+} from './desktopGrid';
+
+test('DesktopGrid: authentic Windows 2000 96 DPI 75x75 grid snapping, collision avoidance, and free move work cleanly', () => {
+  assert.equal(WIN2K_ICON_SIZE, 32);
+  assert.equal(WIN2K_GRID_CELL_W, 75);
+  assert.equal(WIN2K_GRID_CELL_H, 75);
+  assert.equal(WIN2K_TASKBAR_HEIGHT, 28);
+
+  const dims = getGridDimensions(1280, 800);
+  // workWidth = 1280 - 4 = 1276 -> 17 cols; workHeight = 800 - 28 - 4 = 768 -> 10 rows
+  assert.equal(dims.cols, 17);
+  assert.equal(dims.rows, 10);
+
+  const ids = ['icon-a', 'icon-b', 'icon-c', 'icon-d'];
+  const initial = computeAutoArrangedPositions(ids, dims.rows);
+  assert.deepEqual(initial['icon-a'], {
+    x: WIN2K_GRID_ORIGIN_X,
+    y: WIN2K_GRID_ORIGIN_Y,
+    col: 0,
+    row: 0,
+  });
+  assert.deepEqual(initial['icon-b'], {
+    x: WIN2K_GRID_ORIGIN_X,
+    y: WIN2K_GRID_ORIGIN_Y + WIN2K_GRID_CELL_H,
+    col: 0,
+    row: 1,
+  });
+
+  // Single-icon drag snaps cleanly to exact 75x75 cell (col=5, row=2)
+  const movedSingle = moveIconsOnDesktop(
+    ['icon-a'],
+    5 * WIN2K_GRID_CELL_W + 14,
+    2 * WIN2K_GRID_CELL_H - 11,
+    initial,
+    ids,
+    1280,
+    800,
+    true
+  );
+  assert.equal(movedSingle['icon-a'].col, 5);
+  assert.equal(movedSingle['icon-a'].row, 2);
+  assert.deepEqual(cellToPixel(5, 2), {
+    x: movedSingle['icon-a'].x,
+    y: movedSingle['icon-a'].y,
+  });
+
+  // Dropping icon-b directly onto occupied (5, 2) resolves collision to nearest free cell without overlap
+  const movedCollision = moveIconsOnDesktop(
+    ['icon-b'],
+    5 * WIN2K_GRID_CELL_W,
+    1 * WIN2K_GRID_CELL_H,
+    movedSingle,
+    ids,
+    1280,
+    800,
+    true
+  );
+  assert.notEqual(
+    `${movedCollision['icon-b'].col},${movedCollision['icon-b'].row}`,
+    `${movedCollision['icon-a'].col},${movedCollision['icon-a'].row}`
+  );
+  const dc = Math.abs(movedCollision['icon-b'].col - 5);
+  const dr = Math.abs(movedCollision['icon-b'].row - 2);
+  assert.equal(dc + dr, 1);
+
+  // Free placement (alignToGrid = false) preserves exact pixel position, then re-enabling alignToGrid snaps back
+  const movedFree = moveIconsOnDesktop(
+    ['icon-c'],
+    113,
+    47,
+    movedCollision,
+    ids,
+    1280,
+    800,
+    false
+  );
+  assert.equal(movedFree['icon-c'].x, initial['icon-c'].x + 113);
+  assert.equal(movedFree['icon-c'].y, initial['icon-c'].y + 47);
+
+  const reSnapped = reconcileDesktopPositions(ids, movedFree, 1280, 800, false, true);
+  assert.equal(
+    (reSnapped['icon-c'].x - WIN2K_GRID_ORIGIN_X) % WIN2K_GRID_CELL_W,
+    0
+  );
+  assert.equal(
+    (reSnapped['icon-c'].y - WIN2K_GRID_ORIGIN_Y) % WIN2K_GRID_CELL_H,
+    0
+  );
+});
+
 
 

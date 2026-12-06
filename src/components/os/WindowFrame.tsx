@@ -12,8 +12,15 @@ interface WindowFrameProps {
   onToggleMaximize: (id: string) => void;
   onMove: (id: string, x: number, y: number) => void;
   onResize: (id: string, width: number, height: number, x?: number, y?: number) => void;
+  onContextMenuTitlebar?: (
+    e: React.MouseEvent,
+    win: WindowState,
+    anchor?: { x: number; y: number }
+  ) => void;
   children: React.ReactNode;
 }
+
+type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 export const WindowFrame: React.FC<WindowFrameProps> = ({
   win,
@@ -25,6 +32,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
   onToggleMaximize,
   onMove,
   onResize,
+  onContextMenuTitlebar,
   children,
 }) => {
   const dragRef = useRef<{
@@ -73,7 +81,7 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     window.addEventListener('mouseup', onMouseUp);
   };
 
-  const startResize = (dir: 'e' | 's' | 'se') => (e: React.MouseEvent) => {
+  const startResize = (dir: ResizeDir) => (e: React.MouseEvent) => {
     if (!win.resizable || win.isMaximized) return;
     e.stopPropagation();
     e.preventDefault();
@@ -83,13 +91,35 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
     const startY = e.clientY;
     const origW = win.width;
     const origH = win.height;
+    const origX = win.x;
+    const origY = win.y;
 
     const onMouseMove = (ev: MouseEvent) => {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
-      const nextW = dir === 'e' || dir === 'se' ? Math.max(win.minWidth, origW + dx) : origW;
-      const nextH = dir === 's' || dir === 'se' ? Math.max(win.minHeight, origH + dy) : origH;
-      onResize(win.id, nextW, nextH);
+
+      let nextW = origW;
+      let nextH = origH;
+      let nextX = origX;
+      let nextY = origY;
+
+      if (dir.includes('e')) {
+        nextW = Math.max(win.minWidth, origW + dx);
+      }
+      if (dir.includes('s')) {
+        nextH = Math.max(win.minHeight, origH + dy);
+      }
+      if (dir.includes('w')) {
+        const clampedDx = Math.min(dx, origW - win.minWidth);
+        nextW = origW - clampedDx;
+        nextX = origX + clampedDx;
+      }
+      if (dir.includes('n')) {
+        const clampedDy = Math.min(dy, origH - win.minHeight);
+        nextH = origH - clampedDy;
+        nextY = Math.max(0, origY + clampedDy);
+      }
+      onResize(win.id, nextW, nextH, nextX, nextY);
     };
 
     const onMouseUp = () => {
@@ -129,6 +159,10 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
       className="w2k-window-frame absolute flex flex-col"
       style={frameStyle}
       onMouseDown={() => onFocus(win.id)}
+      onContextMenu={(e) => {
+        // Prevent window right-clicks from leaking to the desktop background menu
+        e.stopPropagation();
+      }}
     >
       {/* Title Bar */}
       <div
@@ -137,9 +171,36 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         onDoubleClick={() => {
           if (win.maximizable) onToggleMaximize(win.id);
         }}
+        onContextMenu={(e) => {
+          if (!onContextMenuTitlebar) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onFocus(win.id);
+          onContextMenuTitlebar(e, win);
+        }}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <Win2kIcon kind={win.icon} size={16} className="shrink-0" />
+          {/* Top-left Window System Menu Icon: single-click opens System Menu, double-click closes window! */}
+          <button
+            type="button"
+            aria-label={`${win.title} 系统菜单`}
+            title="单击打开系统菜单，双击关闭窗口"
+            className="bg-transparent border-0 p-0 m-0 flex items-center justify-center shrink-0 cursor-default focus:outline-none"
+            onClick={(e) => {
+              e.stopPropagation();
+              onFocus(win.id);
+              onContextMenuTitlebar?.(e, win, {
+                x: win.isMaximized ? 3 : win.x + 3,
+                y: win.isMaximized ? 21 : win.y + 21,
+              });
+            }}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              onClose(win.id);
+            }}
+          >
+            <Win2kIcon kind={win.icon} size={16} className="shrink-0" />
+          </button>
           <span className="truncate leading-none">{win.title}</span>
         </div>
 
@@ -214,20 +275,40 @@ export const WindowFrame: React.FC<WindowFrameProps> = ({
         {children}
       </div>
 
-      {/* Resize handles */}
+      {/* Authentic 8-Direction Resize Handles */}
       {win.resizable && !win.isMaximized && (
         <>
           <div
-            onMouseDown={startResize('e')}
-            className="absolute top-2 right-0 bottom-2 w-[4px] cursor-ew-resize"
+            onMouseDown={startResize('n')}
+            className="absolute top-0 left-2 right-2 h-[4px] cursor-ns-resize"
           />
           <div
             onMouseDown={startResize('s')}
-            className="absolute left-2 right-2 bottom-0 h-[4px] cursor-ns-resize"
+            className="absolute bottom-0 left-2 right-2 h-[4px] cursor-ns-resize"
+          />
+          <div
+            onMouseDown={startResize('w')}
+            className="absolute top-2 bottom-2 left-0 w-[4px] cursor-ew-resize"
+          />
+          <div
+            onMouseDown={startResize('e')}
+            className="absolute top-2 bottom-2 right-0 w-[4px] cursor-ew-resize"
+          />
+          <div
+            onMouseDown={startResize('nw')}
+            className="absolute top-0 left-0 w-[8px] h-[8px] cursor-nwse-resize"
+          />
+          <div
+            onMouseDown={startResize('ne')}
+            className="absolute top-0 right-0 w-[8px] h-[8px] cursor-nesw-resize"
+          />
+          <div
+            onMouseDown={startResize('sw')}
+            className="absolute bottom-0 left-0 w-[8px] h-[8px] cursor-nesw-resize"
           />
           <div
             onMouseDown={startResize('se')}
-            className="absolute right-0 bottom-0 w-[10px] h-[10px] cursor-nwse-resize"
+            className="absolute bottom-0 right-0 w-[10px] h-[10px] cursor-nwse-resize"
           />
         </>
       )}

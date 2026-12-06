@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { ContextMenuItem, ContextMenuState } from '../../types/os';
 import {
   PixelArrowRight,
@@ -21,13 +21,20 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const [openSubId, setOpenSubId] = useState<string | null>(null);
 
+  useEffect(() => {
+    setOpenSubId(null);
+  }, [menu]);
+
   if (!menu) return null;
 
   const maxW = containerWidth ?? window.innerWidth;
   const maxH = containerHeight ?? window.innerHeight;
-  const estHeight = Math.min(340, menu.items.length * 22 + 12);
-  const adjustedX = Math.max(4, Math.min(menu.x, maxW - 210));
-  const adjustedY = Math.max(4, Math.min(menu.y, maxH - estHeight - 30));
+  const estHeight = Math.min(
+    360,
+    menu.items.reduce((sum, it) => sum + (it.separator ? 7 : 21), 8)
+  );
+  const adjustedX = Math.max(2, Math.min(menu.x, maxW - 196));
+  const adjustedY = Math.max(2, Math.min(menu.y, maxH - estHeight - 28));
   const flipSubLeft = adjustedX > maxW - 390;
 
   const renderItem = (item: ContextMenuItem) => {

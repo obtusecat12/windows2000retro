@@ -328,39 +328,41 @@ export const LocalAreaStatusApp: React.FC<LocalAreaStatusAppProps> = ({
 
   if (showProperties) {
     return (
-      <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5">
-        <div className="flex items-end px-0.5">
-          <button type="button" className="w2k-tab active">
-            常规
-          </button>
-        </div>
-        <div className="w2k-tab-panel flex-1 flex flex-col gap-2.5 text-[12px]">
-          <div className="flex items-center gap-2">
-            <span>连接时使用:</span>
+      <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5 min-h-0">
+        <div className="flex-1 flex flex-col min-h-0">
+          <div className="w2k-tab-strip" role="tablist">
+            <button type="button" role="tab" aria-selected className="w2k-tab active">
+              常规
+            </button>
           </div>
-          <div className="w2k-inset bg-white px-2 py-1 text-[12px]">
-            Intel(R) PRO/100+ Management Adapter
+          <div role="tabpanel" className="w2k-tab-panel flex-1 flex flex-col gap-2.5 text-[12px] min-h-0">
+            <div className="flex items-center gap-2">
+              <span>连接时使用:</span>
+            </div>
+            <div className="w2k-inset bg-white px-2 py-1 text-[12px]">
+              Intel(R) PRO/100+ Management Adapter
+            </div>
+            <div>此连接使用下列项目(O):</div>
+            <div className="w2k-inset bg-white flex-1 p-1.5 space-y-1.5 text-[12px]">
+              <div className="flex items-center gap-2 bg-[var(--w2k-selection-bg)] text-white px-1.5 py-0.5">
+                <span>☑</span>
+                <span>Microsoft 网络客户端</span>
+              </div>
+              <div className="flex items-center gap-2 px-1.5 py-0.5">
+                <span>☑</span>
+                <span>Microsoft 网络的文件和打印机共享</span>
+              </div>
+              <div className="flex items-center gap-2 px-1.5 py-0.5">
+                <span>☑</span>
+                <span>Internet 协议 (TCP/IP)</span>
+              </div>
+            </div>
+            <fieldset className="w2k-fieldset text-[11px] space-y-0.5">
+              <legend>TCP/IP 当前地址信息</legend>
+              <div>IP 地址: 192.168.1.108 · 子网掩码: 255.255.255.0</div>
+              <div>默认网关: 192.168.1.1 · DNS: 202.106.0.20</div>
+            </fieldset>
           </div>
-          <div>此连接使用下列项目(O):</div>
-          <div className="w2k-inset bg-white flex-1 p-1.5 space-y-1.5 text-[12px]">
-            <div className="flex items-center gap-2 bg-[var(--w2k-selection-bg)] text-white px-1.5 py-0.5">
-              <span>☑</span>
-              <span>Microsoft 网络客户端</span>
-            </div>
-            <div className="flex items-center gap-2 px-1.5 py-0.5">
-              <span>☑</span>
-              <span>Microsoft 网络的文件和打印机共享</span>
-            </div>
-            <div className="flex items-center gap-2 px-1.5 py-0.5">
-              <span>☑</span>
-              <span>Internet 协议 (TCP/IP)</span>
-            </div>
-          </div>
-          <fieldset className="w2k-fieldset text-[11px] space-y-0.5">
-            <legend>TCP/IP 当前地址信息</legend>
-            <div>IP 地址: 192.168.1.108 · 子网掩码: 255.255.255.0</div>
-            <div>默认网关: 192.168.1.1 · DNS: 202.106.0.20</div>
-          </fieldset>
         </div>
         <div className="flex justify-end gap-2">
           <button
@@ -394,78 +396,80 @@ export const LocalAreaStatusApp: React.FC<LocalAreaStatusAppProps> = ({
     : 'lan-00-32';
 
   return (
-    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5">
-      <div className="flex items-end px-0.5">
-        <button type="button" className="w2k-tab active">
-          常规
-        </button>
-      </div>
-
-      <div className="w2k-tab-panel flex-1 flex flex-col gap-2.5 text-[12px]">
-        {/* Connection Box (statmon.rc IDD_STATMON_GENERAL_LAN) */}
-        <fieldset className="w2k-fieldset space-y-1.5">
-          <legend>连接</legend>
-          <div className="flex justify-between">
-            <span>状态:</span>
-            <span className="font-bold">
-              {network.enabled ? '已连接' : '已禁用'}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span>持续时间:</span>
-            <span className="tabular-nums">
-              {network.enabled ? formatConnectionDuration(network.durationSeconds) : '00:00:00'}
-            </span>
-          </div>
-          <div className="flex justify-between">
-            <span>速度:</span>
-            <span className="tabular-nums">
-              {network.enabled ? network.speedMbps : '0 bps'}
-            </span>
-          </div>
-        </fieldset>
-
-        {/* Activity Box matching Windows 2000 netshell.dll */}
-        <fieldset className="w2k-fieldset space-y-2">
-          <legend>活动</legend>
-
-          {/* Top Row: 已发送 --- [32x32 Dual-PC Icon] --- 已收到 */}
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] text-black shrink-0 w-[44px] text-right">已发送</span>
-            <div className="flex-1 h-[2px] border-t border-[#808080] border-b border-white" />
-            <Win2kUiIcon name={statusIcon32} size={32} />
-            <div className="flex-1 h-[2px] border-t border-[#808080] border-b border-white" />
-            <span className="text-[12px] text-black shrink-0 w-[44px] text-left">已收到</span>
-          </div>
-
-          {/* Bottom Row: 数据包:  12,450 | 18,920 */}
-          <div className="grid grid-cols-[54px_1fr_2px_1fr] items-center gap-2 pt-0.5">
-            <span className="text-[12px] text-black">数据包:</span>
-            <span className="text-[12px] tabular-nums text-right">
-              {network.packetsSent.toLocaleString('en-US')}
-            </span>
-            <div className="h-[18px] w-[2px] border-l border-[#808080] border-r border-white" />
-            <span className="text-[12px] tabular-nums text-right">
-              {network.packetsReceived.toLocaleString('en-US')}
-            </span>
-          </div>
-        </fieldset>
-
-        <div className="flex items-center gap-2 mt-auto pt-1">
-          <button
-            type="button"
-            className="w2k-btn min-w-[82px]"
-            onClick={() => setShowProperties(true)}
-          >
-            属性(P)
+    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5 min-h-0">
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="w2k-tab-strip" role="tablist">
+          <button type="button" role="tab" aria-selected className="w2k-tab active">
+            常规
           </button>
-          <button
-            type="button"
-            className="w2k-btn min-w-[82px]"
-            onClick={onToggleEnabled}
-          >
-            {network.enabled ? '禁用(D)' : '启用(E)'}
-          </button>
+        </div>
+
+        <div role="tabpanel" className="w2k-tab-panel flex-1 flex flex-col gap-2.5 text-[12px] min-h-0">
+          {/* Connection Box (statmon.rc IDD_STATMON_GENERAL_LAN) */}
+          <fieldset className="w2k-fieldset space-y-1.5">
+            <legend>连接</legend>
+            <div className="flex justify-between">
+              <span>状态:</span>
+              <span className="font-bold">
+                {network.enabled ? '已连接' : '已禁用'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>持续时间:</span>
+              <span className="tabular-nums">
+                {network.enabled ? formatConnectionDuration(network.durationSeconds) : '00:00:00'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span>速度:</span>
+              <span className="tabular-nums">
+                {network.enabled ? network.speedMbps : '0 bps'}
+              </span>
+            </div>
+          </fieldset>
+
+          {/* Activity Box matching Windows 2000 netshell.dll */}
+          <fieldset className="w2k-fieldset space-y-2">
+            <legend>活动</legend>
+
+            {/* Top Row: 已发送 --- [32x32 Dual-PC Icon] --- 已收到 */}
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] text-black shrink-0 w-[44px] text-right">已发送</span>
+              <div className="flex-1 h-[2px] border-t border-[#808080] border-b border-white" />
+              <Win2kUiIcon name={statusIcon32} size={32} />
+              <div className="flex-1 h-[2px] border-t border-[#808080] border-b border-white" />
+              <span className="text-[12px] text-black shrink-0 w-[44px] text-left">已收到</span>
+            </div>
+
+            {/* Bottom Row: 数据包:  12,450 | 18,920 */}
+            <div className="grid grid-cols-[54px_1fr_2px_1fr] items-center gap-2 pt-0.5">
+              <span className="text-[12px] text-black">数据包:</span>
+              <span className="text-[12px] tabular-nums text-right">
+                {network.packetsSent.toLocaleString('en-US')}
+              </span>
+              <div className="h-[18px] w-[2px] border-l border-[#808080] border-r border-white" />
+              <span className="text-[12px] tabular-nums text-right">
+                {network.packetsReceived.toLocaleString('en-US')}
+              </span>
+            </div>
+          </fieldset>
+
+          <div className="flex items-center gap-2 mt-auto pt-1">
+            <button
+              type="button"
+              className="w2k-btn min-w-[82px]"
+              onClick={() => setShowProperties(true)}
+            >
+              属性(P)
+            </button>
+            <button
+              type="button"
+              className="w2k-btn min-w-[82px]"
+              onClick={onToggleEnabled}
+            >
+              {network.enabled ? '禁用(D)' : '启用(E)'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -647,174 +651,180 @@ export const DateTimePropsApp: React.FC<DateTimePropsAppProps> = ({ onClose }) =
   const mapSrc = WORLD_MAP_SRC[timezoneId] ?? '/win2k-ui/world-map.png';
 
   return (
-    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5">
-      <div className="flex items-end px-0.5">
-        <button
-          type="button"
-          className={`w2k-tab ${tab === 'datetime' ? 'active' : ''}`}
-          onClick={() => setTab('datetime')}
-        >
-          日期和时间
-        </button>
-        <button
-          type="button"
-          className={`w2k-tab ${tab === 'timezone' ? 'active' : ''}`}
-          onClick={() => setTab('timezone')}
-        >
-          时区
-        </button>
-      </div>
+    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5 min-h-0">
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="w2k-tab-strip" role="tablist" aria-label="日期和时间选项卡">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'datetime'}
+            className={`w2k-tab ${tab === 'datetime' ? 'active' : ''}`}
+            onClick={() => setTab('datetime')}
+          >
+            日期和时间
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'timezone'}
+            className={`w2k-tab ${tab === 'timezone' ? 'active' : ''}`}
+            onClick={() => setTab('timezone')}
+          >
+            时区
+          </button>
+        </div>
 
-      <div className="w2k-tab-panel flex-1 flex flex-col gap-2.5 min-h-0">
-        {tab === 'datetime' ? (
-          <>
-            <div className="grid grid-cols-2 gap-3 flex-1 min-h-0">
-              {/* Left: Date Selector + Calendar */}
-              <fieldset className="w2k-fieldset flex flex-col gap-2">
-                <legend>日期(D)</legend>
-                <div className="flex items-center gap-1.5">
-                  <select
-                    aria-label="选择月份"
-                    value={selectedMonth}
-                    onChange={(e) => setSelectedMonth(Number(e.target.value))}
-                    className="w2k-select flex-1 py-0.5 text-[11px]"
-                  >
-                    {monthNames.map((m, idx) => (
-                      <option key={m} value={idx}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-stretch">
-                    <input
-                      type="number"
-                      aria-label="输入年份"
-                      min={1980}
-                      max={2035}
-                      value={selectedYear}
-                      onChange={(e) => setSelectedYear(Number(e.target.value) || 2000)}
-                      className="w2k-input w-[54px] text-[11px] tabular-nums"
-                    />
+        <div role="tabpanel" className="w2k-tab-panel flex-1 flex flex-col gap-2.5 min-h-0">
+          {tab === 'datetime' ? (
+            <>
+              <div className="grid grid-cols-2 gap-3 flex-1 min-h-0">
+                {/* Left: Date Selector + Calendar */}
+                <fieldset className="w2k-fieldset flex flex-col gap-2">
+                  <legend>日期(D)</legend>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      aria-label="选择月份"
+                      value={selectedMonth}
+                      onChange={(e) => setSelectedMonth(Number(e.target.value))}
+                      className="w2k-select flex-1 py-0.5 text-[11px]"
+                    >
+                      {monthNames.map((m, idx) => (
+                        <option key={m} value={idx}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-stretch">
+                      <input
+                        type="number"
+                        aria-label="输入年份"
+                        min={1980}
+                        max={2035}
+                        value={selectedYear}
+                        onChange={(e) => setSelectedYear(Number(e.target.value) || 2000)}
+                        className="w2k-input w-[54px] text-[11px] tabular-nums"
+                      />
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          aria-label="年份加一"
+                          onClick={() => setSelectedYear((y) => Math.min(2035, y + 1))}
+                          className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
+                        >
+                          ▲
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="年份减一"
+                          onClick={() => setSelectedYear((y) => Math.max(1980, y - 1))}
+                          className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
+                        >
+                          ▼
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w2k-inset bg-white p-1 flex-1 flex flex-col justify-between">
+                    <div className="grid grid-cols-7 text-center text-[11px] text-[#0A246A] border-b border-[#D4D0C8] pb-0.5">
+                      {weekDays.map((w) => (
+                        <div key={w}>{w}</div>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-7 gap-y-[1px] text-center text-[11px] tabular-nums">
+                      {cells.map((cell, idx) => {
+                        const isSel = cell.inCurrentMonth && cell.day === selectedDay;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => cell.inCurrentMonth && setSelectedDay(cell.day)}
+                            className={`py-[1px] border-0 cursor-default ${
+                              !cell.inCurrentMonth
+                                ? 'text-[#A0A0A0] bg-transparent'
+                                : isSel
+                                ? 'bg-[#0A246A] text-white font-bold'
+                                : 'text-black bg-transparent hover:bg-[#DCE8F8]'
+                            }`}
+                          >
+                            {cell.day}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </fieldset>
+
+                {/* Right: High-DPI Smooth Analog Clock + Digital Time Spinner */}
+                <fieldset className="w2k-fieldset flex flex-col items-center justify-between gap-2">
+                  <legend>时间(T)</legend>
+                  <div className="flex-1 flex items-center justify-center">
+                    <Win2kAnalogClock date={effectiveDate} />
+                  </div>
+                  <div className="flex items-stretch w-[124px]">
+                    <div className="w2k-input flex-1 text-center tabular-nums text-[12px] py-[2px]">
+                      {String(hrs).padStart(2, '0')}:{String(mins).padStart(2, '0')}:
+                      {String(secs).padStart(2, '0')}
+                    </div>
                     <div className="flex flex-col">
                       <button
                         type="button"
-                        aria-label="年份加一"
-                        onClick={() => setSelectedYear((y) => Math.min(2035, y + 1))}
+                        aria-label="时间加一分钟"
+                        onClick={() => setTimeOffsetSec((s) => s + 60)}
                         className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
                       >
                         ▲
                       </button>
                       <button
                         type="button"
-                        aria-label="年份减一"
-                        onClick={() => setSelectedYear((y) => Math.max(1980, y - 1))}
+                        aria-label="时间减一分钟"
+                        onClick={() => setTimeOffsetSec((s) => s - 60)}
                         className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
                       >
                         ▼
                       </button>
                     </div>
                   </div>
-                </div>
+                </fieldset>
+              </div>
+              <div className="text-[11px] text-black truncate">
+                当前时区: {currentTzLabel}
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col gap-2.5 min-h-0">
+              <select
+                aria-label="选择时区"
+                value={timezoneId}
+                onChange={(e) => setTimezoneId(e.target.value)}
+                className="w2k-select w-full text-[12px]"
+              >
+                {WIN2K_TIMEZONES.map((tz) => (
+                  <option key={tz.id} value={tz.id}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
 
-                <div className="w2k-inset bg-white p-1 flex-1 flex flex-col justify-between">
-                  <div className="grid grid-cols-7 text-center text-[11px] text-[#0A246A] border-b border-[#D4D0C8] pb-0.5">
-                    {weekDays.map((w) => (
-                      <div key={w}>{w}</div>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-7 gap-y-[1px] text-center text-[11px] tabular-nums">
-                    {cells.map((cell, idx) => {
-                      const isSel = cell.inCurrentMonth && cell.day === selectedDay;
-                      return (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={() => cell.inCurrentMonth && setSelectedDay(cell.day)}
-                          className={`py-[1px] border-0 cursor-default ${
-                            !cell.inCurrentMonth
-                              ? 'text-[#A0A0A0] bg-transparent'
-                              : isSel
-                              ? 'bg-[#0A246A] text-white font-bold'
-                              : 'text-black bg-transparent hover:bg-[#DCE8F8]'
-                          }`}
-                        >
-                          {cell.day}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </fieldset>
+              {/* Official Windows 2000 timedate.cpl smalwrld.bmp World Timezone Map */}
+              <div className="w2k-inset bg-[#00007F] flex items-center justify-center overflow-hidden">
+                <img
+                  src={mapSrc}
+                  alt="Windows 2000 世界时区地图"
+                  draggable={false}
+                  className="w-full h-auto block"
+                  style={{ imageRendering: 'pixelated' }}
+                />
+              </div>
 
-              {/* Right: High-DPI Smooth Analog Clock + Digital Time Spinner */}
-              <fieldset className="w2k-fieldset flex flex-col items-center justify-between gap-2">
-                <legend>时间(T)</legend>
-                <div className="flex-1 flex items-center justify-center">
-                  <Win2kAnalogClock date={effectiveDate} />
-                </div>
-                <div className="flex items-stretch w-[124px]">
-                  <div className="w2k-input flex-1 text-center tabular-nums text-[12px] py-[2px]">
-                    {String(hrs).padStart(2, '0')}:{String(mins).padStart(2, '0')}:
-                    {String(secs).padStart(2, '0')}
-                  </div>
-                  <div className="flex flex-col">
-                    <button
-                      type="button"
-                      aria-label="时间加一分钟"
-                      onClick={() => setTimeOffsetSec((s) => s + 60)}
-                      className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
-                    >
-                      ▲
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="时间减一分钟"
-                      onClick={() => setTimeOffsetSec((s) => s - 60)}
-                      className="w2k-btn px-1 min-h-0 h-[11px] text-[7px] leading-none"
-                    >
-                      ▼
-                    </button>
-                  </div>
-                </div>
-              </fieldset>
-            </div>
-            <div className="text-[11px] text-black truncate">
-              当前时区: {currentTzLabel}
-            </div>
-          </>
-        ) : (
-          <div className="flex-1 flex flex-col gap-2.5 min-h-0">
-            <select
-              aria-label="选择时区"
-              value={timezoneId}
-              onChange={(e) => setTimezoneId(e.target.value)}
-              className="w2k-select w-full text-[12px]"
-            >
-              {WIN2K_TIMEZONES.map((tz) => (
-                <option key={tz.id} value={tz.id}>
-                  {tz.label}
-                </option>
-              ))}
-            </select>
-
-            {/* Official Windows 2000 timedate.cpl smalwrld.bmp World Timezone Map */}
-            <div className="w2k-inset bg-[#00007F] flex items-center justify-center overflow-hidden">
-              <img
-                src={mapSrc}
-                alt="Windows 2000 世界时区地图"
-                draggable={false}
-                className="w-full h-auto block"
-                style={{ imageRendering: 'pixelated' }}
+              <Win2kCheckbox
+                checked={dstAuto}
+                onChange={setDstAuto}
+                label="自动随夏令时调整时钟(T)"
               />
             </div>
-
-            <Win2kCheckbox
-              checked={dstAuto}
-              onChange={setDstAuto}
-              label="自动随夏令时调整时钟(T)"
-            />
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
       <div className="flex justify-end gap-2">

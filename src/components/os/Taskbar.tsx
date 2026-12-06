@@ -9,6 +9,7 @@ interface TaskbarProps {
   windows: WindowState[];
   activeWindowId: string | null;
   startMenuOpen: boolean;
+  showQuickLaunch?: boolean;
   volume: number;
   muted: boolean;
   imeId: ImeId;
@@ -21,12 +22,16 @@ interface TaskbarProps {
   onShowDesktop: () => void;
   onLaunchApp: (appId: AppId, payload?: WindowState['payload']) => void;
   onContextMenuTaskbar: (e: React.MouseEvent) => void;
+  onContextMenuStart?: (e: React.MouseEvent) => void;
+  onContextMenuWindowButton?: (e: React.MouseEvent, win: WindowState) => void;
+  onContextMenuTray?: (e: React.MouseEvent, target: 'volume' | 'lan' | 'clock') => void;
 }
 
 export const Taskbar: React.FC<TaskbarProps> = ({
   windows,
   activeWindowId,
   startMenuOpen,
+  showQuickLaunch = true,
   volume,
   muted,
   imeId,
@@ -39,6 +44,9 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   onShowDesktop,
   onLaunchApp,
   onContextMenuTaskbar,
+  onContextMenuStart,
+  onContextMenuWindowButton,
+  onContextMenuTray,
 }) => {
   const [now, setNow] = useState(() => new Date());
   const [trayPopup, setTrayPopup] = useState<'none' | 'volume' | 'ime'>('none');
@@ -49,10 +57,18 @@ export const Taskbar: React.FC<TaskbarProps> = ({
   }, []);
 
   useEffect(() => {
+    if (startMenuOpen) setTrayPopup('none');
+  }, [startMenuOpen]);
+
+  useEffect(() => {
     if (trayPopup === 'none') return;
     const close = () => setTrayPopup('none');
     window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
+    window.addEventListener('contextmenu', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('contextmenu', close);
+    };
   }, [trayPopup]);
 
   const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -65,7 +81,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
       className="w2k-taskbar absolute bottom-0 left-0 right-0 z-[9000]"
       onContextMenu={onContextMenuTaskbar}
     >
-      {/* Start Button */}
+      {/* Start Button (Win2K 96 DPI: 22px tall, 16x16 flag, 12px Bold) */}
       <button
         type="button"
         aria-label="开始"
@@ -75,58 +91,69 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           setTrayPopup('none');
           onToggleStartMenu();
         }}
-        className={`w2k-btn font-bold px-[6px] h-[22px] min-h-0 shrink-0 ${
+        onContextMenu={(e) => {
+          if (!onContextMenuStart) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setTrayPopup('none');
+          onContextMenuStart(e);
+        }}
+        className={`w2k-btn font-bold py-0 px-[5px] h-[22px] min-h-0 shrink-0 ${
           startMenuOpen ? 'pressed' : ''
         }`}
       >
-        <WinFlagIcon size={15} />
+        <WinFlagIcon size={16} />
         <span>开始</span>
       </button>
 
       <div className="w2k-divider-v shrink-0" />
 
-      {/* Quick Launch Bar */}
-      <div className="flex items-center gap-[1px] shrink-0" aria-label="快速启动">
-        <div className="w2k-gripper mr-[2px]" />
-        <button
-          type="button"
-          className="w2k-toolbar-btn p-[2px]"
-          title="显示桌面"
-          aria-label="显示桌面"
-          onClick={onShowDesktop}
-        >
-          <Win2kUiIcon name="show-desktop" size={16} />
-        </button>
-        <button
-          type="button"
-          className="w2k-toolbar-btn p-[2px]"
-          title="启动 Internet Explorer 浏览器"
-          aria-label="启动 Internet Explorer 浏览器"
-          onClick={() => onLaunchApp('ie')}
-        >
-          <Win2kIcon kind="ie" size={16} />
-        </button>
-        <button
-          type="button"
-          className="w2k-toolbar-btn p-[2px]"
-          title="记事本"
-          aria-label="快速启动记事本"
-          onClick={() => onLaunchApp('notepad')}
-        >
-          <Win2kIcon kind="notepad" size={16} />
-        </button>
-        <button
-          type="button"
-          className="w2k-toolbar-btn p-[2px]"
-          title="命令提示符"
-          aria-label="快速启动命令提示符"
-          onClick={() => onLaunchApp('cmd')}
-        >
-          <Win2kIcon kind="cmd" size={16} />
-        </button>
-      </div>
+      {/* Quick Launch Bar (16x16 icons inside 22x22 toolbar buttons, toggleable via Taskbar -> 工具栏 -> 快速启动) */}
+      {showQuickLaunch && (
+        <>
+          <div className="flex items-center gap-[1px] shrink-0" aria-label="快速启动">
+            <div className="w2k-gripper mr-[2px]" />
+            <button
+              type="button"
+              className="w2k-toolbar-btn w-[22px] h-[22px] p-0 justify-center"
+              title="显示桌面"
+              aria-label="显示桌面"
+              onClick={onShowDesktop}
+            >
+              <Win2kUiIcon name="show-desktop" size={16} />
+            </button>
+            <button
+              type="button"
+              className="w2k-toolbar-btn w-[22px] h-[22px] p-0 justify-center"
+              title="启动 Internet Explorer 浏览器"
+              aria-label="启动 Internet Explorer 浏览器"
+              onClick={() => onLaunchApp('ie')}
+            >
+              <Win2kIcon kind="ie" size={16} />
+            </button>
+            <button
+              type="button"
+              className="w2k-toolbar-btn w-[22px] h-[22px] p-0 justify-center"
+              title="记事本"
+              aria-label="快速启动记事本"
+              onClick={() => onLaunchApp('notepad')}
+            >
+              <Win2kIcon kind="notepad" size={16} />
+            </button>
+            <button
+              type="button"
+              className="w2k-toolbar-btn w-[22px] h-[22px] p-0 justify-center"
+              title="命令提示符"
+              aria-label="快速启动命令提示符"
+              onClick={() => onLaunchApp('cmd')}
+            >
+              <Win2kIcon kind="cmd" size={16} />
+            </button>
+          </div>
 
-      <div className="w2k-divider-v shrink-0" />
+          <div className="w2k-divider-v shrink-0" />
+        </>
+      )}
       <div className="w2k-gripper shrink-0" />
 
       {/* Open Window Task Buttons */}
@@ -137,7 +164,15 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             <button
               key={w.id}
               type="button"
+              data-testid={`taskbtn-${w.appId}`}
               onClick={() => onSelectWindow(w.id)}
+              onContextMenu={(e) => {
+                if (!onContextMenuWindowButton) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setTrayPopup('none');
+                onContextMenuWindowButton(e, w);
+              }}
               className={`w2k-task-btn ${isActive ? 'active' : ''}`}
               title={w.title}
             >
@@ -179,6 +214,13 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             setTrayPopup('none');
             onLaunchApp('netstatus');
           }}
+          onContextMenu={(e) => {
+            if (!onContextMenuTray) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setTrayPopup('none');
+            onContextMenuTray(e, 'lan');
+          }}
           className="relative bg-transparent border-0 p-0 cursor-default flex items-center"
         >
           {(() => {
@@ -207,7 +249,7 @@ export const Taskbar: React.FC<TaskbarProps> = ({
           })()}
         </button>
 
-        {/* Volume Icon (Single click -> vertical tray popup; Double click -> SndVol32 mixer) */}
+        {/* Volume Icon (Single click -> vertical tray popup; Double click -> SndVol32 mixer; Right click -> menu) */}
         <button
           type="button"
           title={muted ? '音量: 静音（双击打开音量控制）' : `音量: ${volume}%（双击打开音量控制）`}
@@ -222,12 +264,19 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             setTrayPopup('none');
             onLaunchApp('sndvol');
           }}
+          onContextMenu={(e) => {
+            if (!onContextMenuTray) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setTrayPopup('none');
+            onContextMenuTray(e, 'volume');
+          }}
           className="bg-transparent border-0 p-0 cursor-default flex items-center"
         >
           <Win2kUiIcon name={muted || volume === 0 ? 'tray-volume-muted' : 'tray-volume'} size={16} />
         </button>
 
-        {/* System Clock (Hover -> Date tooltip; Click/DoubleClick -> Date & Time Properties) */}
+        {/* System Clock (Hover -> Date tooltip; DoubleClick -> Date & Time Properties; RightClick -> menu) */}
         <button
           type="button"
           onClick={(e) => {
@@ -238,6 +287,13 @@ export const Taskbar: React.FC<TaskbarProps> = ({
             e.stopPropagation();
             setTrayPopup('none');
             onLaunchApp('timedate');
+          }}
+          onContextMenu={(e) => {
+            if (!onContextMenuTray) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setTrayPopup('none');
+            onContextMenuTray(e, 'clock');
           }}
           title={`${dateTitle}\n双击调整日期和时间`}
           aria-label={`系统时间 ${timeStr}，双击调整日期和时间`}

@@ -22,11 +22,14 @@ import {
   NETWORK_ID,
   RECYCLE_BIN_ID,
   ROOT_ID,
+  copyNode,
   createInitialVfs,
   createNode,
   deleteToRecycleBin,
   emptyRecycleBin,
   listChildren,
+  moveNode,
+  renameNode,
 } from './core/vfs';
 import { tickNetworkStats } from './core/systemState';
 import { WIN2K_COLOR_SCHEMES, getWallpaperStyle } from './core/themes';
@@ -50,8 +53,8 @@ import {
   RunDialogApp,
   ShutdownDialogApp,
   SystemPropsApp,
-  TaskManagerApp,
 } from './components/apps/SystemDialogsApp';
+import { TaskManagerApp } from './components/apps/TaskManagerApp';
 import {
   DateTimePropsApp,
   LocalAreaStatusApp,
@@ -186,10 +189,10 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
   taskmgr: {
     title: 'Windows 任务管理器',
     icon: 'taskmgr',
-    width: 420,
-    height: 360,
-    minWidth: 320,
-    minHeight: 260,
+    width: 404,
+    height: 447,
+    minWidth: 380,
+    minHeight: 410,
     resizable: true,
     maximizable: true,
     minimizable: true,
@@ -375,8 +378,16 @@ export default function App() {
   const [showDesktopIcons, setShowDesktopIcons] = useState<boolean>(true);
   const [showWebContent, setShowWebContent] = useState<boolean>(true);
   const [iconSort, setIconSort] = useState<DesktopIconSort | null>(null);
-  const [autoArrange, setAutoArrange] = useState<boolean>(true);
+  const [iconSortNonce, setIconSortNonce] = useState<number>(0);
+  const [desktopRefreshNonce, setDesktopRefreshNonce] = useState<number>(0);
+  const [renamingShortcutId, setRenamingShortcutId] = useState<string | null>(null);
+  const [desktopClipboard, setDesktopClipboard] = useState<{
+    vfsNodeId: string;
+    mode: 'copy' | 'cut';
+  } | null>(null);
+  const [autoArrange, setAutoArrange] = useState<boolean>(false);
   const [alignToGrid, setAlignToGrid] = useState<boolean>(true);
+  const [showQuickLaunch, setShowQuickLaunch] = useState<boolean>(true);
   const [volume, setVolume] = useState<number>(75);
   const [muted, setMuted] = useState<boolean>(false);
   const [imeId, setImeId] = useState<ImeId>('quanpin');
@@ -394,10 +405,26 @@ export default function App() {
   });
 
   const screenRef = useRef<HTMLDivElement>(null);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    height: typeof window !== 'undefined' ? window.innerHeight : 800,
+  }));
   const zCounterRef = useRef(100);
   const cascadeOffsetRef = useRef(0);
   const windowsRef = useRef<WindowState[]>(windows);
   windowsRef.current = windows;
+
+  useEffect(() => {
+    const onResize = () => {
+      const rect = screenRef.current?.getBoundingClientRect();
+      setViewportSize({
+        width: Math.round(rect?.width ?? window.innerWidth),
+        height: Math.round(rect?.height ?? window.innerHeight),
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const activeScheme = WIN2K_COLOR_SCHEMES[colorSchemeId];
 
@@ -406,10 +433,10 @@ export default function App() {
     return {
       left: rect?.left ?? 0,
       top: rect?.top ?? 0,
-      width: rect?.width ?? window.innerWidth,
-      height: rect?.height ?? window.innerHeight,
+      width: rect?.width ?? viewportSize.width,
+      height: rect?.height ?? viewportSize.height,
     };
-  }, []);
+  }, [viewportSize.height, viewportSize.width]);
 
   // Live 1s Local Area Connection duration & packet ticker
   useEffect(() => {
@@ -648,6 +675,7 @@ export default function App() {
   }, [launchApp]);
 
   const closeWindow = useCallback((id: string) => {
+    setContextMenu(null);
     const closing = windowsRef.current.find((w) => w.id === id);
     const remaining = windowsRef.current.filter((w) => {
       if (w.id === id) return false;
@@ -678,9 +706,16 @@ export default function App() {
     setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, x, y } : w)));
   }, []);
 
-  const resizeWindow = useCallback((id: string, width: number, height: number) => {
-    setWindows((prev) => prev.map((w) => (w.id === id ? { ...w, width, height } : w)));
-  }, []);
+  const resizeWindow = useCallback(
+    (id: string, width: number, height: number, x?: number, y?: number) => {
+      setWindows((prev) =>
+        prev.map((w) =>
+          w.id === id ? { ...w, width, height, x: x ?? w.x, y: y ?? w.y } : w
+        )
+      );
+    },
+    []
+  );
 
   const updateWindowMeta = useCallback(
     (id: string, title: string, icon?: WindowState['icon']) => {
@@ -800,11 +835,23 @@ export default function App() {
     };
   };
 
+  const handlePasteToDesktop = useCallback(() => {
+    if (!desktopClipboard || !vfs[desktopClipboard.vfsNodeId]) return;
+    if (desktopClipboard.mode === 'copy') {
+      setVfs((prev) => copyNode(prev, desktopClipboard.vfsNodeId, DESKTOP_FOLDER_ID).nextVfs);
+    } else {
+      setVfs((prev) => moveNode(prev, desktopClipboard.vfsNodeId, DESKTOP_FOLDER_ID));
+      setDesktopClipboard(null);
+    }
+  }, [desktopClipboard, vfs]);
+
   const handleDesktopContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     setStartMenuOpen(false);
+    setRenamingShortcutId(null);
     setSelectedIconId(null);
     const pt = toScreenPoint(e.clientX, e.clientY);
+    const canPaste = Boolean(desktopClipboard && vfs[desktopClipboard.vfsNodeId]);
     setContextMenu({
       x: pt.x,
       y: pt.y,
@@ -834,7 +881,7 @@ export default function App() {
             {
               id: 'ctx-ad-sync',
               label: '同步(S)',
-              action: () => setSelectedIconId(null),
+              action: () => setDesktopRefreshNonce((n) => n + 1),
             },
           ],
         },
@@ -848,28 +895,40 @@ export default function App() {
               label: '按名称(N)',
               checked: iconSort === 'name',
               radio: true,
-              action: () => setIconSort('name'),
+              action: () => {
+                setIconSort('name');
+                setIconSortNonce((n) => n + 1);
+              },
             },
             {
               id: 'ctx-sort-type',
               label: '按类型(T)',
               checked: iconSort === 'type',
               radio: true,
-              action: () => setIconSort('type'),
+              action: () => {
+                setIconSort('type');
+                setIconSortNonce((n) => n + 1);
+              },
             },
             {
               id: 'ctx-sort-size',
               label: '按大小(S)',
               checked: iconSort === 'size',
               radio: true,
-              action: () => setIconSort('size'),
+              action: () => {
+                setIconSort('size');
+                setIconSortNonce((n) => n + 1);
+              },
             },
             {
               id: 'ctx-sort-date',
               label: '按日期(D)',
               checked: iconSort === 'date',
               radio: true,
-              action: () => setIconSort('date'),
+              action: () => {
+                setIconSort('date');
+                setIconSortNonce((n) => n + 1);
+              },
             },
             { id: 'ctx-sort-sep', label: '', separator: true },
             {
@@ -890,18 +949,23 @@ export default function App() {
         {
           id: 'ctx-refresh',
           label: '刷新(E)',
-          action: () => setSelectedIconId(null),
+          action: () => {
+            setSelectedIconId(null);
+            setDesktopRefreshNonce((n) => n + 1);
+          },
         },
         { id: 'ctx-sep-2', label: '', separator: true },
         {
           id: 'ctx-paste',
           label: '粘贴(P)',
-          disabled: true,
+          disabled: !canPaste,
+          action: handlePasteToDesktop,
         },
         {
           id: 'ctx-paste-shortcut',
           label: '粘贴快捷方式(S)',
-          disabled: true,
+          disabled: !canPaste,
+          action: handlePasteToDesktop,
         },
         { id: 'ctx-sep-3', label: '', separator: true },
         {
@@ -913,7 +977,11 @@ export default function App() {
               label: '文件夹(F)',
               icon: '/icons/16/folder.png',
               action: () => {
-                setVfs((prev) => createNode(prev, DESKTOP_FOLDER_ID, '新建文件夹', 'folder').nextVfs);
+                const { nextVfs, created } = createNode(vfs, DESKTOP_FOLDER_ID, '新建文件夹', 'folder');
+                setVfs(nextVfs);
+                const sid = `desk-vfs-${created.id}`;
+                setSelectedIconId(sid);
+                setRenamingShortcutId(sid);
               },
             },
             {
@@ -921,9 +989,15 @@ export default function App() {
               label: '快捷方式(S)',
               icon: '/icons/ui/ctx-shortcut.png',
               action: () => {
-                setVfs((prev) =>
-                  createNode(prev, DESKTOP_FOLDER_ID, '新建快捷方式.lnk', 'file', '').nextVfs
+                const { nextVfs, created } = createNode(
+                  vfs,
+                  DESKTOP_FOLDER_ID,
+                  '新建快捷方式.lnk',
+                  'file',
+                  ''
                 );
+                setVfs(nextVfs);
+                setSelectedIconId(`desk-vfs-${created.id}`);
               },
             },
             { id: 'ctx-new-sep', label: '', separator: true },
@@ -1001,7 +1075,11 @@ export default function App() {
     });
   };
 
-  const handleIconContextMenu = (e: React.MouseEvent, shortcut: DesktopShortcut) => {
+  const handleIconContextMenu = (
+    e: React.MouseEvent,
+    shortcut: DesktopShortcut,
+    _selectedIds: string[]
+  ) => {
     setStartMenuOpen(false);
     const pt = toScreenPoint(e.clientX, e.clientY);
     const recycleCount = listChildren(vfs, RECYCLE_BIN_ID).length;
@@ -1179,6 +1257,19 @@ export default function App() {
         },
         ...(shortcut.vfsNodeId
           ? [
+              { id: 'ico-sep-0', label: '', separator: true },
+              {
+                id: 'ico-cut',
+                label: '剪切(T)',
+                action: () =>
+                  setDesktopClipboard({ vfsNodeId: shortcut.vfsNodeId!, mode: 'cut' }),
+              },
+              {
+                id: 'ico-copy',
+                label: '复制(C)',
+                action: () =>
+                  setDesktopClipboard({ vfsNodeId: shortcut.vfsNodeId!, mode: 'copy' }),
+              },
               { id: 'ico-sep-1', label: '', separator: true },
               {
                 id: 'ico-del',
@@ -1186,6 +1277,11 @@ export default function App() {
                 icon: '/icons/ui/delete.png',
                 action: () =>
                   setVfs((prev) => deleteToRecycleBin(prev, shortcut.vfsNodeId!)),
+              },
+              {
+                id: 'ico-rename',
+                label: '重命名(M)',
+                action: () => setRenamingShortcutId(shortcut.id),
               },
             ]
           : [
@@ -1228,10 +1324,15 @@ export default function App() {
           id: 'tb-toolbars',
           label: '工具栏(T)',
           submenu: [
-            { id: 'tb-bar-quick', label: '快速启动(Q)', checked: true },
-            { id: 'tb-bar-addr', label: '地址(A)', checked: false },
-            { id: 'tb-bar-links', label: '链接(L)', checked: false },
-            { id: 'tb-bar-desk', label: '桌面(D)', checked: false },
+            {
+              id: 'tb-bar-quick',
+              label: '快速启动(Q)',
+              checked: showQuickLaunch,
+              action: () => setShowQuickLaunch((v) => !v),
+            },
+            { id: 'tb-bar-addr', label: '地址(A)', checked: false, disabled: true },
+            { id: 'tb-bar-links', label: '链接(L)', checked: false, disabled: true },
+            { id: 'tb-bar-desk', label: '桌面(D)', checked: false, disabled: true },
           ],
         },
         { id: 'tb-sep-1', label: '', separator: true },
@@ -1285,6 +1386,133 @@ export default function App() {
         },
       ],
     });
+  };
+
+  const handleStartButtonContextMenu = (e: React.MouseEvent) => {
+    setStartMenuOpen(false);
+    const pt = toScreenPoint(e.clientX, e.clientY);
+    setContextMenu({
+      x: pt.x,
+      y: pt.y,
+      items: [
+        {
+          id: 'start-ctx-open',
+          label: '打开(O)',
+          bold: true,
+          action: () => launchApp('explorer', { path: ROOT_ID }),
+        },
+        {
+          id: 'start-ctx-explore',
+          label: '资源管理器(X)',
+          action: () => launchApp('explorer', { path: 'drive-c' }),
+        },
+        {
+          id: 'start-ctx-search',
+          label: '搜索(S)...',
+          icon: '/icons/16/search.png',
+          action: () => launchApp('explorer', { path: 'drive-c' }),
+        },
+      ],
+    });
+  };
+
+  const handleWindowSystemContextMenu = (
+    e: React.MouseEvent,
+    win: WindowState,
+    anchor?: { x: number; y: number }
+  ) => {
+    setStartMenuOpen(false);
+    const pt = anchor ?? toScreenPoint(e.clientX, e.clientY);
+    setContextMenu({
+      x: pt.x,
+      y: pt.y,
+      items: [
+        {
+          id: 'win-sys-restore',
+          label: '还原(R)',
+          disabled: !win.isMaximized && !win.isMinimized,
+          action: () => {
+            if (win.isMinimized) focusWindow(win.id);
+            if (win.isMaximized) toggleMaximizeWindow(win.id);
+          },
+        },
+        {
+          id: 'win-sys-min',
+          label: '最小化(N)',
+          disabled: !win.minimizable || win.isMinimized,
+          action: () => minimizeWindow(win.id),
+        },
+        {
+          id: 'win-sys-max',
+          label: '最大化(X)',
+          disabled: !win.maximizable || win.isMaximized,
+          action: () => {
+            if (win.isMinimized) focusWindow(win.id);
+            if (!win.isMaximized) toggleMaximizeWindow(win.id);
+          },
+        },
+        { id: 'win-sys-sep', label: '', separator: true },
+        {
+          id: 'win-sys-close',
+          label: '关闭(C)',
+          shortcut: 'Alt+F4',
+          bold: true,
+          action: () => closeWindow(win.id),
+        },
+      ],
+    });
+  };
+
+  const handleTrayContextMenu = (e: React.MouseEvent, target: 'volume' | 'lan' | 'clock') => {
+    setStartMenuOpen(false);
+    const pt = toScreenPoint(e.clientX, e.clientY);
+    if (target === 'volume') {
+      setContextMenu({
+        x: pt.x,
+        y: pt.y,
+        items: [
+          {
+            id: 'tray-vol-open',
+            label: '打开音量控制(O)',
+            bold: true,
+            action: () => launchApp('sndvol'),
+          },
+          {
+            id: 'tray-vol-mute',
+            label: '全部静音(M)',
+            checked: muted,
+            action: () => setMuted((m) => !m),
+          },
+        ],
+      });
+      return;
+    }
+    if (target === 'lan') {
+      setContextMenu({
+        x: pt.x,
+        y: pt.y,
+        items: [
+          {
+            id: 'tray-lan-status',
+            label: '状态(S)',
+            bold: true,
+            action: () => launchApp('netstatus'),
+          },
+          {
+            id: 'tray-lan-toggle',
+            label: network.enabled ? '禁用(D)' : '启用(E)',
+            action: () =>
+              setNetwork((prev) => ({
+                ...prev,
+                enabled: !prev.enabled,
+                activityTick: prev.activityTick + 1,
+              })),
+          },
+        ],
+      });
+      return;
+    }
+    handleTaskbarContextMenu(e);
   };
 
   const themeCssVars = useMemo(
@@ -1392,6 +1620,10 @@ export default function App() {
             onFocusWindow={focusWindow}
             onCloseWindow={closeWindow}
             onLaunchApp={(appId) => launchApp(appId)}
+            onCascadeWindows={handleCascadeWindows}
+            onTileHorizontal={handleTileWindowsHorizontal}
+            onTileVertical={handleTileWindowsVertical}
+            onClose={() => closeWindow(win.id)}
           />
         );
       case 'run':
@@ -1534,15 +1766,42 @@ export default function App() {
           </div>
         )}
 
-        {/* Desktop Icons */}
+        {/* Desktop Icons (Real Windows 2000 75x75 Grid with Drag-Snapping, XOR Marquee & Keyboard Nav) */}
         <DesktopIconGrid
           vfs={vfs}
           selectedId={selectedIconId}
           showIcons={showDesktopIcons}
           sortMode={iconSort}
+          sortNonce={iconSortNonce}
+          refreshNonce={desktopRefreshNonce}
+          autoArrange={autoArrange}
+          alignToGrid={alignToGrid}
+          hasActiveWindow={Boolean(activeWindowId && windows.some((w) => w.id === activeWindowId && !w.isMinimized))}
+          renamingShortcutId={renamingShortcutId}
+          desktopWidth={screenMetrics.width}
+          desktopHeight={screenMetrics.height}
           onSelect={setSelectedIconId}
           onLaunchApp={launchApp}
           onContextMenuIcon={handleIconContextMenu}
+          onRenameVfsNode={(vfsNodeId, nextName) => {
+            setVfs((prev) => renameNode(prev, vfsNodeId, nextName));
+          }}
+          onCancelRename={() => setRenamingShortcutId(null)}
+          onStartRenameShortcut={(shortcutId) => setRenamingShortcutId(shortcutId)}
+          onDeleteVfsNodes={(vfsNodeIds) => {
+            setVfs((prev) => {
+              let next = prev;
+              for (const id of vfsNodeIds) next = deleteToRecycleBin(next, id);
+              return next;
+            });
+          }}
+          onCopyVfsNode={(vfsNodeId, mode) => setDesktopClipboard({ vfsNodeId, mode })}
+          onPasteToDesktop={handlePasteToDesktop}
+          onRefreshDesktop={() => setDesktopRefreshNonce((n) => n + 1)}
+          onClearDesktopMenus={() => {
+            setStartMenuOpen(false);
+            setContextMenu(null);
+          }}
         />
 
         {/* Open Application Windows */}
@@ -1558,6 +1817,7 @@ export default function App() {
             onToggleMaximize={toggleMaximizeWindow}
             onMove={moveWindow}
             onResize={resizeWindow}
+            onContextMenuTitlebar={handleWindowSystemContextMenu}
           >
             {renderWindowBody(win)}
           </WindowFrame>
@@ -1584,6 +1844,7 @@ export default function App() {
           windows={windows}
           activeWindowId={activeWindowId}
           startMenuOpen={startMenuOpen}
+          showQuickLaunch={showQuickLaunch}
           volume={volume}
           muted={muted}
           imeId={imeId}
@@ -1599,6 +1860,9 @@ export default function App() {
           onShowDesktop={handleShowDesktop}
           onLaunchApp={launchApp}
           onContextMenuTaskbar={handleTaskbarContextMenu}
+          onContextMenuStart={handleStartButtonContextMenu}
+          onContextMenuWindowButton={handleWindowSystemContextMenu}
+          onContextMenuTray={handleTrayContextMenu}
         />
 
         {/* Boot / SAS / Logon / Shutdown Screens */}
