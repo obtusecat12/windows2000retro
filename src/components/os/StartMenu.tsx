@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AppId, IconKind, VfsNode, WindowState } from '../../types/os';
 import { MY_DOCS_ID, listChildren } from '../../core/vfs';
 import { getAppForVfsNode } from '../../core/mediaCatalog';
@@ -16,6 +16,10 @@ type SubMenuKey = 'programs' | 'accessories' | 'games' | 'documents' | 'settings
 
 export const StartMenu: React.FC<StartMenuProps> = ({ open, vfs, onClose, onLaunchApp }) => {
   const [hovered, setHovered] = useState<SubMenuKey>(null);
+
+  useEffect(() => {
+    if (!open) setHovered(null);
+  }, [open]);
 
   if (!open) return null;
 

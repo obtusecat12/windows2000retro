@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type {
   AppId,
   ColorSchemeId,
@@ -38,132 +38,140 @@ export const DisplayPropsApp: React.FC<DisplayPropsAppProps> = ({
   const previewScheme = WIN2K_COLOR_SCHEMES[draftScheme];
 
   return (
-    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5">
-      {/* Tabs */}
-      <div className="flex items-end px-0.5">
-        <button
-          type="button"
-          className={`w2k-tab ${tab === 'bg' ? 'active' : ''}`}
-          onClick={() => setTab('bg')}
-        >
-          背景
-        </button>
-        <button
-          type="button"
-          className={`w2k-tab ${tab === 'appearance' ? 'active' : ''}`}
-          onClick={() => setTab('appearance')}
-        >
-          外观
-        </button>
-        <button
-          type="button"
-          className={`w2k-tab ${tab === 'settings' ? 'active' : ''}`}
-          onClick={() => setTab('settings')}
-        >
-          设置
-        </button>
-      </div>
+    <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5 min-h-0">
+      {/* Tabbed Property Sheet (zero gap between .w2k-tab-strip and .w2k-tab-panel) */}
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="w2k-tab-strip" role="tablist" aria-label="显示属性选项卡">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'bg'}
+            className={`w2k-tab ${tab === 'bg' ? 'active' : ''}`}
+            onClick={() => setTab('bg')}
+          >
+            背景
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'appearance'}
+            className={`w2k-tab ${tab === 'appearance' ? 'active' : ''}`}
+            onClick={() => setTab('appearance')}
+          >
+            外观
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'settings'}
+            className={`w2k-tab ${tab === 'settings' ? 'active' : ''}`}
+            onClick={() => setTab('settings')}
+          >
+            设置
+          </button>
+        </div>
 
-      {/* Tab Panel */}
-      <div className="w2k-tab-panel flex-1 flex flex-col gap-3 min-h-0">
-        {/* CRT Monitor Preview */}
-        <div className="flex flex-col items-center py-1">
-          <div className="w-[184px] h-[136px] bg-[#D4D0C8] border-2 border-[#808080] p-2.5 flex flex-col items-center">
-            <div
-              className="w-full h-full border border-[#404040] relative overflow-hidden flex items-center justify-center"
-              style={getWallpaperStyle(draftWallpaper, previewScheme.desktopBg)}
-            >
-              {draftWallpaper === 'win2000' && (
-                <div className="text-[9px] text-white/90 font-bold text-center">
-                  Windows 2000
-                </div>
-              )}
+        {/* Tab Panel */}
+        <div role="tabpanel" className="w2k-tab-panel flex-1 flex flex-col gap-3 min-h-0">
+          {/* CRT Monitor Preview */}
+          <div className="flex flex-col items-center py-1">
+            <div className="w-[184px] h-[136px] bg-[#D4D0C8] border-2 border-[#808080] p-2.5 flex flex-col items-center">
               <div
-                className="absolute right-2 bottom-2 w-[88px] h-[54px] border border-[#404040] p-[2px]"
-                style={{ backgroundColor: previewScheme.face }}
+                className="w-full h-full border border-[#404040] relative overflow-hidden flex items-center justify-center"
+                style={getWallpaperStyle(draftWallpaper, previewScheme.desktopBg)}
               >
+                {draftWallpaper === 'win2000' && (
+                  <div className="text-[9px] text-white/90 font-bold text-center">
+                    Windows 2000
+                  </div>
+                )}
                 <div
-                  className="h-[10px] px-1 text-[7px] flex items-center"
-                  style={{
-                    background: `linear-gradient(90deg, ${previewScheme.activeTitleStart}, ${previewScheme.activeTitleEnd})`,
-                    color: previewScheme.activeTitleText,
-                  }}
+                  className="absolute right-2 bottom-2 w-[88px] h-[54px] border border-[#404040] p-[2px]"
+                  style={{ backgroundColor: previewScheme.face }}
                 >
-                  活动窗口
-                </div>
-                <div
-                  className="h-[34px] mt-[1px] p-1 text-[7px]"
-                  style={{
-                    backgroundColor: previewScheme.windowBg,
-                    color: previewScheme.windowText,
-                  }}
-                >
-                  窗口文本
+                  <div
+                    className="h-[10px] px-1 text-[7px] flex items-center"
+                    style={{
+                      background: `linear-gradient(90deg, ${previewScheme.activeTitleStart}, ${previewScheme.activeTitleEnd})`,
+                      color: previewScheme.activeTitleText,
+                    }}
+                  >
+                    活动窗口
+                  </div>
+                  <div
+                    className="h-[34px] mt-[1px] p-1 text-[7px]"
+                    style={{
+                      backgroundColor: previewScheme.windowBg,
+                      color: previewScheme.windowText,
+                    }}
+                  >
+                    窗口文本
+                  </div>
                 </div>
               </div>
             </div>
+            <div className="w-[38px] h-[10px] bg-[#808080]" />
+            <div className="w-[82px] h-[6px] bg-[#404040]" />
           </div>
-          <div className="w-[38px] h-[10px] bg-[#808080]" />
-          <div className="w-[82px] h-[6px] bg-[#404040]" />
-        </div>
 
-        {tab === 'bg' && (
-          <div className="flex flex-col gap-1.5 flex-1 min-h-0">
-            <label className="text-[12px]">墙纸(W):</label>
-            <div className="w2k-inset flex-1 overflow-y-auto w2k-scroll p-0.5 bg-white">
-              {WIN2K_WALLPAPERS.map((wp) => (
-                <button
-                  key={wp.id}
-                  type="button"
-                  onClick={() => setDraftWallpaper(wp.id)}
-                  className={`w-full text-left px-2 py-0.5 text-[12px] border-0 cursor-default block ${
-                    draftWallpaper === wp.id
-                      ? 'bg-[var(--w2k-selection-bg)] text-[var(--w2k-selection-text)]'
-                      : 'bg-transparent text-black'
-                  }`}
-                >
-                  {wp.name}
-                </button>
-              ))}
+          {tab === 'bg' && (
+            <div className="flex flex-col gap-1.5 flex-1 min-h-0">
+              <label className="text-[12px]">墙纸(W):</label>
+              <div className="w2k-inset flex-1 overflow-y-auto w2k-scroll p-0.5 bg-white">
+                {WIN2K_WALLPAPERS.map((wp) => (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() => setDraftWallpaper(wp.id)}
+                    className={`w-full text-left px-2 py-0.5 text-[12px] border-0 cursor-default block ${
+                      draftWallpaper === wp.id
+                        ? 'bg-[var(--w2k-selection-bg)] text-[var(--w2k-selection-text)]'
+                        : 'bg-transparent text-black'
+                    }`}
+                  >
+                    {wp.name}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'appearance' && (
-          <div className="flex flex-col gap-2">
-            <label htmlFor="scheme-select">方案(S):</label>
-            <select
-              id="scheme-select"
-              value={draftScheme}
-              onChange={(e) => setDraftScheme(e.target.value as ColorSchemeId)}
-              className="w2k-select w-full"
-            >
-              {Object.values(WIN2K_COLOR_SCHEMES).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+          {tab === 'appearance' && (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="scheme-select">方案(S):</label>
+              <select
+                id="scheme-select"
+                value={draftScheme}
+                onChange={(e) => setDraftScheme(e.target.value as ColorSchemeId)}
+                className="w2k-select w-full"
+              >
+                {Object.values(WIN2K_COLOR_SCHEMES).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-        {tab === 'settings' && (
-          <div className="space-y-2.5 text-[12px]">
-            <div>显示: 17" 彩色监视器</div>
-            <fieldset className="w2k-fieldset">
-              <legend>颜色(C)</legend>
-              <div className="text-[12px]">真彩色 (32 位)</div>
-            </fieldset>
-            <fieldset className="w2k-fieldset">
-              <legend>CRT 显示</legend>
-              <Win2kCheckbox
-                checked={draftCrt}
-                onChange={setDraftCrt}
-                label="启用 CRT 显示效果"
-              />
-            </fieldset>
-          </div>
-        )}
+          {tab === 'settings' && (
+            <div className="space-y-2.5 text-[12px]">
+              <div>显示: 17" 彩色监视器</div>
+              <fieldset className="w2k-fieldset">
+                <legend>颜色(C)</legend>
+                <div className="text-[12px]">真彩色 (32 位)</div>
+              </fieldset>
+              <fieldset className="w2k-fieldset">
+                <legend>CRT 显示</legend>
+                <Win2kCheckbox
+                  checked={draftCrt}
+                  onChange={setDraftCrt}
+                  label="启用 CRT 显示效果"
+                />
+              </fieldset>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Bottom Buttons */}
@@ -193,145 +201,125 @@ export const DisplayPropsApp: React.FC<DisplayPropsAppProps> = ({
   );
 };
 
-/* 2. System Properties (系统属性) */
-export const SystemPropsApp: React.FC<{ onClose: () => void }> = ({ onClose }) => (
-  <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-3 gap-3">
-    <div className="w2k-tab-panel flex-1 flex gap-4 items-start">
-      <div className="pt-2 shrink-0 flex flex-col items-center gap-2">
-        <Win2kIcon kind="my-computer" size={48} />
-        <WinFlagIcon size={24} />
-      </div>
-      <div className="text-[12px] space-y-2.5">
-        <div>
-          <div className="font-bold">系统:</div>
-          <div>Microsoft Windows 2000</div>
-          <div>5.00.2195</div>
-          <div>Service Pack 4</div>
-        </div>
-        <div>
-          <div className="font-bold">注册到:</div>
-          <div>Administrator</div>
-          <div>千禧桌面工作站</div>
-          <div className="tabular-nums text-[#404040]">51873-OEM-0011903-00102</div>
-        </div>
-        <div>
-          <div className="font-bold">计算机:</div>
-          <div>x86 Family 6 Model 8 Stepping 3</div>
-          <div>AT/AT COMPATIBLE</div>
-          <div className="tabular-nums">261,616 KB RAM</div>
-        </div>
-      </div>
-    </div>
-    <div className="flex justify-end">
-      <button type="button" className="w2k-btn default-btn min-w-[74px]" onClick={onClose}>
-        确定
-      </button>
-    </div>
-  </div>
-);
-
-/* 3. Task Manager (任务管理器) */
-interface TaskManagerAppProps {
-  windows: WindowState[];
-  onFocusWindow: (id: string) => void;
-  onCloseWindow: (id: string) => void;
-  onLaunchApp: (appId: AppId) => void;
-}
-
-export const TaskManagerApp: React.FC<TaskManagerAppProps> = ({
-  windows,
-  onFocusWindow,
-  onCloseWindow,
-  onLaunchApp,
-}) => {
-  const [selectedWinId, setSelectedWinId] = useState<string | null>(null);
-  const [cpuSamples, setCpuSamples] = useState<number[]>([8, 12, 10, 15, 9, 14, 11, 7, 13, 10]);
-
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setCpuSamples((prev) => [
-        ...prev.slice(1),
-        Math.min(95, Math.max(4, Math.round(windows.length * 6 + Math.random() * 14))),
-      ]);
-    }, 1000);
-    return () => window.clearInterval(t);
-  }, [windows.length]);
-
-  const latestCpu = cpuSamples[cpuSamples.length - 1] ?? 10;
+/* 2. System Properties (系统属性 — authentic 4-tab Win2K Property Sheet) */
+export const SystemPropsApp: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const [tab, setTab] = useState<'general' | 'netid' | 'hardware' | 'advanced'>('general');
 
   return (
     <div className="flex-1 flex flex-col bg-[var(--w2k-face)] p-2.5 gap-2.5 min-h-0">
-      <div className="w2k-inset flex-1 bg-white overflow-y-auto w2k-scroll">
-        <table className="w-full border-collapse text-[12px]">
-          <thead>
-            <tr className="bg-[var(--w2k-face)] text-left border-b border-[#808080]">
-              <th className="py-1 px-2 font-normal border-r border-[#808080]">任务</th>
-              <th className="py-1 px-2 font-normal w-[90px]">状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {windows.map((w) => (
-              <tr
-                key={w.id}
-                onClick={() => setSelectedWinId(w.id)}
-                className={`cursor-default ${
-                  selectedWinId === w.id
-                    ? 'bg-[var(--w2k-selection-bg)] text-[var(--w2k-selection-text)]'
-                    : ''
-                }`}
-              >
-                <td className="py-1 px-2 flex items-center gap-1.5">
-                  <Win2kIcon kind={w.icon} size={16} />
-                  <span className="truncate">{w.title}</span>
-                </td>
-                <td className="py-1 px-2">正在运行</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Mini CPU Bar */}
-      <div className="flex items-center gap-2 bg-black text-[#00FF00] p-1.5 font-mono text-[11px] border border-[#808080]">
-        <span className="shrink-0">CPU 使用率: {latestCpu}%</span>
-        <div className="flex items-end gap-[2px] h-[18px] flex-1">
-          {cpuSamples.map((val, idx) => (
-            <div
-              key={idx}
-              className="flex-1 bg-[#00FF00]"
-              style={{ height: `${Math.max(15, val)}%` }}
-            />
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="w2k-tab-strip" role="tablist" aria-label="系统属性选项卡">
+          {(
+            [
+              ['general', '常规'],
+              ['netid', '网络标识'],
+              ['hardware', '硬件'],
+              ['advanced', '高级'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={`w2k-tab ${tab === id ? 'active' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              {label}
+            </button>
           ))}
         </div>
-        <span className="shrink-0">进程: {windows.length + 14}</span>
+
+        <div role="tabpanel" className="w2k-tab-panel flex-1 flex flex-col gap-3 min-h-0 overflow-y-auto">
+          {tab === 'general' && (
+            <div className="flex gap-4 items-start">
+              <div className="pt-2 shrink-0 flex flex-col items-center gap-2">
+                <Win2kIcon kind="my-computer" size={48} />
+                <WinFlagIcon size={24} />
+              </div>
+              <div className="text-[12px] space-y-2.5">
+                <div>
+                  <div className="font-bold">系统:</div>
+                  <div>Microsoft Windows 2000</div>
+                  <div>5.00.2195</div>
+                  <div>Service Pack 4</div>
+                </div>
+                <div>
+                  <div className="font-bold">注册到:</div>
+                  <div>Administrator</div>
+                  <div>千禧桌面工作站</div>
+                  <div className="tabular-nums text-[#404040]">51873-OEM-0011903-00102</div>
+                </div>
+                <div>
+                  <div className="font-bold">计算机:</div>
+                  <div>x86 Family 6 Model 8 Stepping 3</div>
+                  <div>AT/AT COMPATIBLE</div>
+                  <div className="tabular-nums">261,616 KB RAM</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'netid' && (
+            <div className="space-y-3 text-[12px]">
+              <div className="flex items-center gap-3">
+                <Win2kIcon kind="network" size={32} className="shrink-0" />
+                <div>Windows 使用下列信息在网络上标识您的计算机。</div>
+              </div>
+              <div className="space-y-1.5 pl-1">
+                <div className="flex justify-between">
+                  <span className="text-[#404040]">完整的计算机名称:</span>
+                  <span className="font-bold">TIKIOS-2000.local</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#404040]">工作组:</span>
+                  <span className="font-bold">WORKGROUP</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'hardware' && (
+            <div className="space-y-2.5 text-[12px]">
+              <fieldset className="w2k-fieldset space-y-1">
+                <legend>设备管理器</legend>
+                <div>处理器: Intel Pentium III 866 MHz</div>
+                <div>显示卡: 3dfx Voodoo3 3000 AGP (16 MB)</div>
+                <div>声卡: ESS Maestro PCI Audio (WDM)</div>
+                <div>网卡: Intel(R) PRO/100+ Management Adapter</div>
+              </fieldset>
+            </div>
+          )}
+
+          {tab === 'advanced' && (
+            <div className="space-y-2.5 text-[12px]">
+              <fieldset className="w2k-fieldset space-y-1">
+                <legend>性能选项</legend>
+                <div>应用程序响应优化: 后台服务与桌面交互均衡</div>
+                <div>虚拟内存页面文件总大小: 384 MB (C:\pagefile.sys)</div>
+              </fieldset>
+              <fieldset className="w2k-fieldset space-y-1">
+                <legend>启动和故障恢复</legend>
+                <div>默认操作系统: Microsoft Windows 2000 Professional</div>
+              </fieldset>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          className="w2k-btn"
-          disabled={!selectedWinId}
-          onClick={() => selectedWinId && onCloseWindow(selectedWinId)}
-        >
-          结束任务(E)
+        <button type="button" className="w2k-btn default-btn min-w-[74px]" onClick={onClose}>
+          确定
         </button>
-        <button
-          type="button"
-          className="w2k-btn"
-          disabled={!selectedWinId}
-          onClick={() => selectedWinId && onFocusWindow(selectedWinId)}
-        >
-          切换至(S)
-        </button>
-        <button type="button" className="w2k-btn" onClick={() => onLaunchApp('run')}>
-          新任务(N)...
+        <button type="button" className="w2k-btn min-w-[74px]" onClick={onClose}>
+          取消
         </button>
       </div>
     </div>
   );
 };
 
-/* 4. Run Dialog (运行) */
+/* 3. Run Dialog (运行) */
 interface RunDialogAppProps {
   onLaunchApp: (appId: AppId, payload?: WindowState['payload']) => void;
   onClose: () => void;
@@ -360,10 +348,11 @@ export const RunDialogApp: React.FC<RunDialogAppProps> = ({ onLaunchApp, onClose
       palmbath: { appId: 'palm-bath' },
       tikipool: { appId: 'tiki-pool' },
       tikilagoon: { appId: 'tiki-pool' },
+      tikicascade: { appId: 'tiki-cascade' },
     };
     const match = map[clean];
     if (!match) {
-      setErrorMsg(`Windows 找不到文件 '${cmd}'。可尝试 notepad、calc、royalhawaii、palmbath、tikipool、cmd、winver。`);
+      setErrorMsg(`Windows 找不到文件 '${cmd}'。可尝试 notepad、calc、royalhawaii、palmbath、tikipool、tikicascade、cmd、winver。`);
       return;
     }
     onLaunchApp(match.appId, match.payload);

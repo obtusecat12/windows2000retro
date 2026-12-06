@@ -997,57 +997,40 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 className="fixed inset-0 z-[9400] flex items-center justify-center pointer-events-none select-none"
               >
                 <div
-                  className="relative w-[min(92vw,560px)] aspect-[560/362] pointer-events-auto"
+                  className="relative w-[min(92vw,560px)] aspect-[560/440] pointer-events-auto"
                   style={{
-                    filter: 'drop-shadow(0 14px 26px rgba(4, 16, 12, 0.56))',
+                    filter: 'drop-shadow(0 12px 22px rgba(4, 16, 12, 0.36))',
                   }}
                 >
-                  {/* Full RGBA Shaped Key-Art Plate (crisp 1:1 Year-2000 256-color dithered display!) */}
+                  {/* Full RGBA Shaped Key-Art Plate (crisp 1:1 Year-2000 dithered display, zero white card!) */}
                   <img
                     src={palmBathSplashImg}
-                    alt="棕榈浴场 Splash Screen"
+                    alt="TikiOS Palm Bath 2.0 Splash Screen"
                     className="w-full h-full object-contain pointer-events-none"
                     style={{ imageRendering: 'pixelated' }}
                     draggable={false}
                   />
 
-                  {/* Minimal Loading Status, Hairline Progress & Copyright in misty bottom edge */}
+                  {/* Classic Photoshop 7.0 Bottom-Left Version & Live Loading Status — 12px bitmap font, hard 1px halo, no smoothing */}
                   <div
-                    className="absolute left-[14.5%] right-[14.5%] bottom-[14.5%] space-y-1.5 pointer-events-none"
+                    className="absolute left-[10.35%] right-[16%] bottom-[1.6%] pointer-events-none"
                     style={{
-                      fontFamily: "'Win2kTahoma', 'Microsoft Sans Serif', sans-serif",
-                      textShadow: '0 1px 4px rgba(3, 14, 10, 0.92)',
+                      fontFamily: "'Win2kZpix', 'SimSun', '宋体', monospace",
+                      WebkitFontSmoothing: 'none',
+                      textRendering: 'optimizeSpeed',
+                      textShadow:
+                        '1px 0 0 rgba(236,244,246,0.7), -1px 0 0 rgba(236,244,246,0.7), 0 1px 0 rgba(236,244,246,0.7), 0 -1px 0 rgba(236,244,246,0.7)',
                     }}
                   >
-                    <div className="flex items-center justify-between text-[10px] text-[#e8faf6]/95">
-                      <span className="truncate pr-2">{loading.stageText}</span>
-                      <span className="text-[#F6F3EA] shrink-0 tracking-[0.04em]">
-                        {loading.progressPct}%
+                    <div className="flex items-baseline gap-3 text-[12px] leading-[14px] text-[#0c0c0c]">
+                      <span className="shrink-0">版本 2.0</span>
+                      <span className="truncate text-[#1a1a1a]">
+                        {loading.stageText} ({loading.progressPct}%)
                       </span>
                     </div>
 
-                    <div className="h-[5px] w-full rounded-[2px] bg-[#061812]/55 border border-[#a8eee7]/30 p-[1px] flex items-center gap-[1.5px]">
-                      {Array.from({ length: totalBlocks }).map((_, idx) => (
-                        <div
-                          key={idx}
-                          className="h-full flex-1 rounded-[1px] transition-opacity duration-150"
-                          style={{
-                            background:
-                              idx < filledBlocks
-                                ? 'linear-gradient(180deg, #F6F3EA 0%, #63D2D6 70%, #4B5F2B 100%)'
-                                : 'transparent',
-                            opacity: idx < filledBlocks ? 0.95 : 0,
-                          }}
-                        />
-                      ))}
-                    </div>
-
-                    <div className="text-[9px] text-[#cde9e2]/85 tracking-[0.03em]">
-                      © 2000 TikiOS Interactive
-                    </div>
-
                     {loading.error && (
-                      <div className="bg-[#3a0c0c]/85 border border-[#ff9a9a]/50 text-[#ffd6d6] px-2 py-1 text-[10px] rounded-[2px]">
+                      <div className="mt-1 bg-[#3a0c0c]/85 border border-[#ff9a9a]/50 text-[#ffd6d6] px-2 py-0.5 text-[10px] rounded-[2px]">
                         {loading.error}
                       </div>
                     )}
