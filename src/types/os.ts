@@ -17,6 +17,7 @@ export type AppId =
   | 'timedate'
   | 'netstatus'
   | 'royal-hawaii'
+  | 'royal-hawaii-menu'
   | 'palm-bath'
   | 'tiki-pool'
   | 'tiki-cascade'

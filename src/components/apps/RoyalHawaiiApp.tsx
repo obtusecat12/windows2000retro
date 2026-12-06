@@ -1,32 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import type { BeachTimeId } from '../../core/cocktailCatalog';
 import {
-  BeachTimeId,
-  TROPICAL_COCKTAILS,
-  computeLayerSlices,
-  getGlassGeometrySpec,
-  sipLiquidLevel,
-} from '../../core/cocktailCatalog';
+  ROYAL_BAR_DRINKS,
+  RoyalBarDrinkId,
+  getRoyalBarDrink,
+} from '../../core/royalHawaiiBarDrinks';
+import { Ps1TextureSet, createPs1TextureSet } from '../../core/ps1Textures';
 import {
-  Ps1TextureSet,
-  applyRadialPinwheelUvs,
-  createPs1TextureSet,
-} from '../../core/ps1Textures';
-import {
-  bakeCounterLightmap,
   bakeGlassCausticTexture,
-  bakePropRadiosityLightmap,
   bakeRetroStudioEnvMap,
-  ensureUv1,
 } from '../../core/retroRadiosityBaker';
 import { CocktailAudioEngine } from '../../core/retroAmbienceAudio';
 import { Win2kIcon } from '../icons/Win2kIcons';
 import { PixelCheckmark, PixelRadioDot } from '../icons/Win2kPixelGlyphs';
 
 interface RoyalHawaiiAppProps {
+  selectedDrinkId: RoyalBarDrinkId;
   systemVolume?: number;
   systemMuted?: boolean;
+  onOpenMenu?: () => void;
   onUpdateTitle?: (title: string) => void;
   onClose: () => void;
 }
@@ -42,6 +36,11 @@ const IS_SOFTWARE_GL = (() => {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 })();
 
+const TIKI_BAR_MODEL_URL = '/models/royal-hawaii/tiki_bar_table_ps2.glb';
+/** Exact flat mahogany countertop height fraction of v2 tiki_bar_table_ps2.glb (0.6069 / 0.7416) */
+const BAR_COUNTERTOP_HEIGHT_RATIO = 0.8184;
+const BAR_TARGET_WIDTH = 4.95;
+
 function applyVertexGradient(
   geometry: THREE.BufferGeometry,
   axis: 'x' | 'y' | 'z',
@@ -52,7 +51,11 @@ function applyVertexGradient(
   if (!positions) return;
 
   const coordinateAt = (index: number) =>
-    axis === 'x' ? positions.getX(index) : axis === 'y' ? positions.getY(index) : positions.getZ(index);
+    axis === 'x'
+      ? positions.getX(index)
+      : axis === 'y'
+        ? positions.getY(index)
+        : positions.getZ(index);
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < positions.count; i++) {
@@ -90,7 +93,25 @@ function disposeLoadedModel(root: THREE.Object3D): void {
   });
 }
 
-const PS1_DITHER_VERT = /* glsl */ `
+function createSoftShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+    grad.addColorStop(0, 'rgba(18, 9, 4, 0.56)');
+    grad.addColorStop(0.55, 'rgba(22, 11, 5, 0.28)');
+    grad.addColorStop(1, 'rgba(22, 11, 5, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 64, 64);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const PS2_POST_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -98,8 +119,8 @@ const PS1_DITHER_VERT = /* glsl */ `
   }
 `;
 
-// 1999 CG / PS2 Retro Post-Pass: Luminous radiosity lift + 4-tap highlight bloom + 4x4 ordered Bayer dithering
-const PS1_DITHER_FRAG = /* glsl */ `
+// PS2 Retro Post-Pass: Luminous radiosity lift + 4-tap highlight bloom + subtle 4x4 Bayer dithering
+const PS2_POST_FRAG = /* glsl */ `
   uniform sampler2D tDiffuse;
   uniform vec2 uResolution;
   uniform vec2 uTexelSize;
@@ -131,23 +152,23 @@ const PS1_DITHER_FRAG = /* glsl */ `
   vec3 highlight(vec2 uv) {
     vec3 sampleColor = texture2D(tDiffuse, uv).rgb;
     float luminance = dot(sampleColor, vec3(0.2126, 0.7152, 0.0722));
-    return sampleColor * smoothstep(0.70, 0.94, luminance);
+    return sampleColor * smoothstep(0.72, 0.95, luminance);
   }
 
   void main() {
     vec4 col = texture2D(tDiffuse, vUv);
-    vec2 blurStep = uTexelSize * 3.0;
+    vec2 blurStep = uTexelSize * 2.8;
     vec3 bloom = (
       highlight(vUv + vec2(blurStep.x, 0.0)) +
       highlight(vUv - vec2(blurStep.x, 0.0)) +
       highlight(vUv + vec2(0.0, blurStep.y)) +
       highlight(vUv - vec2(0.0, blurStep.y))
     ) * 0.25;
-    vec3 lifted = pow(clamp(col.rgb, 0.0, 1.0), vec3(0.93));
+    vec3 lifted = pow(clamp(col.rgb, 0.0, 1.0), vec3(0.98));
     vec3 glow = lifted + bloom * uBloomStrength;
     vec2 px = floor(vUv * uResolution);
-    float dither = (bayer4x4(px) - 0.5) / 48.0;
-    vec3 quant = floor((glow + dither) * 48.0 + 0.5) / 48.0;
+    float dither = (bayer4x4(px) - 0.5) / 56.0;
+    vec3 quant = floor((glow + dither) * 56.0 + 0.5) / 56.0;
     gl_FragColor = vec4(clamp(quant, 0.0, 1.0), 1.0);
   }
 `;
@@ -257,16 +278,16 @@ function createRetroTikiTorch(
     shininess: 26,
   });
 
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.6, 7), poleMat);
-  pole.position.y = 1.8;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 3.8, 7), poleMat);
+  pole.position.y = 1.9;
   root.add(pole);
 
   const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.12, 0.34, 7), ironMat);
-  cup.position.y = 3.72;
+  cup.position.y = 3.92;
   root.add(cup);
 
   const flameGroup = new THREE.Group();
-  flameGroup.position.y = 3.92;
+  flameGroup.position.y = 4.12;
 
   const outerFlameMat = new THREE.MeshBasicMaterial({
     color: 0xff7625,
@@ -334,8 +355,12 @@ function createRetroTikiTorch(
     }
     positions.needsUpdate = true;
   };
-  const outerBase = Float32Array.from(outerFlameGeo.attributes.position.array as ArrayLike<number>);
-  const innerBase = Float32Array.from(innerFlameGeo.attributes.position.array as ArrayLike<number>);
+  const outerBase = Float32Array.from(
+    outerFlameGeo.attributes.position.array as ArrayLike<number>
+  );
+  const innerBase = Float32Array.from(
+    innerFlameGeo.attributes.position.array as ArrayLike<number>
+  );
 
   const update = (elapsed: number, scale = 1) => {
     const t = elapsed * 8.5 + phase;
@@ -353,62 +378,45 @@ function createRetroTikiTorch(
   return { root, update };
 }
 
-function getCocktailCausticColor(presetId: string): number {
-  if (presetId === 'blue-hawaii') return 0x3ef0ff;
-  if (presetId === 'pina-colada') return 0xffe89e;
-  if (presetId === 'hawaiian-hurricane') return 0xff5a68;
-  return 0xffa63d; // royal-mai-tai warm amber-ruby refraction
-}
-
 export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
+  selectedDrinkId,
   systemVolume = 75,
   systemMuted = false,
+  onOpenMenu,
   onUpdateTitle,
   onClose,
 }) => {
-  const firstPreset = TROPICAL_COCKTAILS[0];
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(firstPreset.id);
-  const [liquidLevel, setLiquidLevel] = useState<number>(0.88);
   const [beachTime, setBeachTime] = useState<BeachTimeId>('noon');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [openMenu, setOpenMenu] = useState<'drink' | 'scene' | 'help' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'menu' | 'scene' | 'help' | null>(null);
   const [showAbout, setShowAbout] = useState<boolean>(false);
-  const [statusMessage, setStatusMessage] = useState<string>(firstPreset.nameZh);
 
   const canvasMountRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<CocktailAudioEngine | null>(null);
   const onUpdateTitleRef = useRef(onUpdateTitle);
   onUpdateTitleRef.current = onUpdateTitle;
+  const didMountDrinkRef = useRef(false);
 
-  const activePreset = useMemo(
-    () => TROPICAL_COCKTAILS.find((c) => c.id === selectedPresetId) ?? TROPICAL_COCKTAILS[0],
-    [selectedPresetId]
-  );
+  const activeDrink = useMemo(() => getRoyalBarDrink(selectedDrinkId), [selectedDrinkId]);
 
   const simRef = useRef({
-    liquidLevelCurr: 0.88,
-    liquidLevelTarget: 0.88,
-    umbrellaSpinVel: 0,
-    umbrellaAngle: 0,
-    umbrellaTilt: 0,
-    stirEnergy: 0,
-    stirPhase: 0,
     beachTime: 'noon' as BeachTimeId,
+    shownDrinkId: selectedDrinkId,
+    nextDrinkId: selectedDrinkId,
+    swapPhase: 'idle' as 'idle' | 'exit' | 'enter',
+    swapStartMs: 0,
+    clinkPlayed: true,
   });
-  simRef.current.liquidLevelTarget = liquidLevel;
   simRef.current.beachTime = beachTime;
 
-  const presetRef = useRef(activePreset);
-  presetRef.current = activePreset;
-
   const sceneHandlesRef = useRef<{
-    rebuildDrink: () => void;
     updateBeachLighting: (mood: BeachTimeId) => void;
+    serveDrink: (drinkId: RoyalBarDrinkId) => void;
   } | null>(null);
 
   useEffect(() => {
-    onUpdateTitleRef.current?.(`Royal Hawaii - ${activePreset.nameZh}`);
-  }, [activePreset]);
+    onUpdateTitleRef.current?.(`Royal Hawaii - ${activeDrink.menuTitle}`);
+  }, [activeDrink]);
 
   useEffect(() => {
     const engine = new CocktailAudioEngine();
@@ -430,8 +438,12 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
   }, [beachTime]);
 
   useEffect(() => {
-    sceneHandlesRef.current?.rebuildDrink();
-  }, [selectedPresetId]);
+    if (didMountDrinkRef.current) {
+      sceneHandlesRef.current?.serveDrink(selectedDrinkId);
+    } else {
+      didMountDrinkRef.current = true;
+    }
+  }, [selectedDrinkId]);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -440,24 +452,35 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     let disposed = false;
     const loadedModelRoots: THREE.Group[] = [];
     const animatedModelPalms: THREE.Group[] = [];
+    const envAwareGlassMaterials: THREE.MeshStandardMaterial[] = [];
+    const drinkAnchors = new Map<RoyalBarDrinkId, THREE.Group>();
+    const drinkShadows = new Map<RoyalBarDrinkId, THREE.MeshBasicMaterial>();
+    const drinkCaustics = new Map<RoyalBarDrinkId, THREE.Mesh>();
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x4eb8f0);
+    scene.background = new THREE.Color(0x52bcf0);
     scene.fog = new THREE.Fog(0x9be2fa, 18, 46);
 
-    const width = Math.max(240, container.clientWidth || 560);
-    const height = Math.max(180, container.clientHeight || 340);
+    const width = Math.max(240, container.clientWidth || 640);
+    const height = Math.max(180, container.clientHeight || 420);
 
-    // Classic 1999 Telephoto Still-Life Lens (FOV 20° — balanced glassware, bar props & ocean vista)
-    const camera = new THREE.PerspectiveCamera(20, width / height, 0.1, 88);
-    camera.position.set(0, 4.62, 9.95);
-    camera.lookAt(0, 1.16, 0);
+    // Fixed slightly top-down PS2 bar perspective — table stays stationary while drinks swap on the right side
+    const camera = new THREE.PerspectiveCamera(25.5, width / height, 0.1, 88);
+    const fixedCamX = 0.04;
+    const fixedCamY = 1.38;
+    const fixedCamZ = 4.66;
+    const fixedLookX = 0.04;
+    const fixedLookY = 0.02;
+    const fixedLookZ = 0.68;
+    camera.position.set(fixedCamX, fixedCamY, fixedCamZ);
+    camera.lookAt(fixedLookX, fixedLookY, fixedLookZ);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: false,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
     renderer.setPixelRatio(1);
     renderer.setSize(width, height);
     renderer.domElement.style.width = '100%';
@@ -468,27 +491,27 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
-    // PS2-era crisp 640px offscreen RenderTarget -> highlight bloom + luminous lift + 4x4 Bayer dither
-    const ps1ResW = 640;
-    const ps1ResH = Math.max(240, Math.min(448, Math.round((ps1ResW * height) / width)));
-    const ps1Target = new THREE.WebGLRenderTarget(ps1ResW, ps1ResH, {
+    // PS2 640px crisp offscreen RenderTarget -> subtle bloom + 4x4 Bayer dithering
+    const ps2ResW = 640;
+    const ps2ResH = Math.max(240, Math.min(480, Math.round((ps2ResW * height) / width)));
+    const ps2Target = new THREE.WebGLRenderTarget(ps2ResW, ps2ResH, {
       minFilter: THREE.NearestFilter,
       magFilter: THREE.NearestFilter,
       format: THREE.RGBAFormat,
     });
-    ps1Target.texture.generateMipmaps = false;
+    ps2Target.texture.generateMipmaps = false;
 
     const postScene = new THREE.Scene();
     const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const postMat = new THREE.ShaderMaterial({
       uniforms: {
-        tDiffuse: { value: ps1Target.texture },
-        uResolution: { value: new THREE.Vector2(ps1ResW, ps1ResH) },
-        uTexelSize: { value: new THREE.Vector2(1 / ps1ResW, 1 / ps1ResH) },
-        uBloomStrength: { value: 0.14 },
+        tDiffuse: { value: ps2Target.texture },
+        uResolution: { value: new THREE.Vector2(ps2ResW, ps2ResH) },
+        uTexelSize: { value: new THREE.Vector2(1 / ps2ResW, 1 / ps2ResH) },
+        uBloomStrength: { value: 0.13 },
       },
-      vertexShader: PS1_DITHER_VERT,
-      fragmentShader: PS1_DITHER_FRAG,
+      vertexShader: PS2_POST_VERT,
+      fragmentShader: PS2_POST_FRAG,
       depthTest: false,
       depthWrite: false,
     });
@@ -497,8 +520,16 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
     const textures = createPs1TextureSet();
     const gltfLoader = new GLTFLoader();
+    const causticTex = bakeGlassCausticTexture();
+    const softShadowTex = createSoftShadowTexture();
 
-    const loadKenneyModel = (
+    const studioEnvMaps: Record<BeachTimeId, THREE.CanvasTexture> = {
+      noon: bakeRetroStudioEnvMap('noon'),
+      sunset: bakeRetroStudioEnvMap('sunset'),
+      torch: bakeRetroStudioEnvMap('torch'),
+    };
+
+    const loadCoveProp = (
       url: string,
       parent: THREE.Object3D,
       position: [number, number, number],
@@ -537,13 +568,8 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
             materials.forEach((material) => {
               const std = material as THREE.MeshStandardMaterial;
               std.vertexColors = true;
-              // Keep PBR props bright & coherent without global scene.environment
-              if (typeof std.metalness === 'number') {
-                std.metalness = Math.min(std.metalness, 0.15);
-              }
-              if (typeof std.roughness === 'number') {
-                std.roughness = Math.max(std.roughness, 0.55);
-              }
+              if (typeof std.metalness === 'number') std.metalness = Math.min(std.metalness, 0.15);
+              if (typeof std.roughness === 'number') std.roughness = Math.max(std.roughness, 0.55);
               material.needsUpdate = true;
             });
           });
@@ -556,287 +582,235 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       return anchor;
     };
 
-    // =========================================================================
-    // 0. PRE-BAKE 3-BOUNCE RADIOSITY LIGHTMAPS + GLASS CAUSTICS + STUDIO ENVMAPS
-    // =========================================================================
-    const counterLightMaps: Record<BeachTimeId, THREE.CanvasTexture> = {
-      noon: bakeCounterLightmap('noon'),
-      sunset: bakeCounterLightmap('sunset'),
-      torch: bakeCounterLightmap('torch'),
+    const tunePs2BakedModel = (model: THREE.Object3D, isBarTable: boolean) => {
+      const curEnv = studioEnvMaps[simRef.current.beachTime];
+      model.traverse((object) => {
+        if (!(object as THREE.Mesh).isMesh) return;
+        const mesh = object as THREE.Mesh;
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        materials.forEach((rawMat) => {
+          const mat = rawMat as THREE.MeshStandardMaterial;
+          const nameLower = (mat.name || '').toLowerCase();
+          const isAmberBottle = nameLower.includes('amberglass');
+          const isClearGlass = !isAmberBottle && (nameLower.includes('glass') || mat.transparent);
+
+          if (mat.map) {
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+            mat.map.anisotropy = 1;
+            mat.map.needsUpdate = true;
+          }
+
+          mat.flatShading = true;
+
+          if (isClearGlass || isAmberBottle) {
+            mat.transparent = true;
+            mat.opacity = isAmberBottle ? 0.72 : isBarTable ? 0.4 : 0.36;
+            mat.roughness = isAmberBottle ? 0.14 : 0.08;
+            mat.metalness = 0.08;
+            mat.envMap = curEnv;
+            mat.envMapIntensity = isAmberBottle ? 1.2 : 1.45;
+            mat.side = THREE.DoubleSide;
+            mat.depthWrite = isAmberBottle;
+            if (mat.map) {
+              mat.emissiveMap = mat.map;
+              mat.emissive = new THREE.Color(isAmberBottle ? 0xffe4be : 0xdff7ff);
+              mat.emissiveIntensity = isAmberBottle ? 0.22 : 0.14;
+            }
+            mesh.renderOrder = isAmberBottle ? 3 : 4;
+            envAwareGlassMaterials.push(mat);
+          } else {
+            mat.transparent = false;
+            mat.opacity = 1.0;
+            mat.roughness = isBarTable ? 0.76 : 0.64;
+            mat.metalness = 0.0;
+            if (mat.map) {
+              mat.emissiveMap = mat.map;
+              mat.emissive = new THREE.Color(0xffffff);
+              // Showcase neutral baked Cycles GI/AO cleanly without washing out colors
+              mat.emissiveIntensity = isBarTable ? 0.42 : 0.38;
+            }
+          }
+          mat.needsUpdate = true;
+        });
+      });
     };
-    const propLightMaps: Record<BeachTimeId, THREE.CanvasTexture> = {
-      noon: bakePropRadiosityLightmap('noon'),
-      sunset: bakePropRadiosityLightmap('sunset'),
-      torch: bakePropRadiosityLightmap('torch'),
-    };
-    const studioEnvMaps: Record<BeachTimeId, THREE.CanvasTexture> = {
-      noon: bakeRetroStudioEnvMap('noon'),
-      sunset: bakeRetroStudioEnvMap('sunset'),
-      torch: bakeRetroStudioEnvMap('torch'),
-    };
-    const causticTex = bakeGlassCausticTexture();
 
     // =========================================================================
-    // 1. 1999 RETRO STILL-LIFE CG MULTI-BOUNCE LIGHTING RIG + BEACH FIRE LIGHT
+    // 1. TROPICAL MULTI-BOUNCE LIGHTING RIG
     // =========================================================================
-    const hemiLight = new THREE.HemisphereLight(0xd9f5ff, 0xa86f3e, 1.55);
+    const hemiLight = new THREE.HemisphereLight(0xe4f7ff, 0x9f6b3d, 1.35);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfff6dc, 1.95);
-    sunLight.position.set(4.6, 7.6, 4.2);
+    const sunLight = new THREE.DirectionalLight(0xfff5dc, 1.75);
+    sunLight.position.set(4.4, 7.8, 4.5);
     scene.add(sunLight);
 
-    // Bounce 2: Ocean Horizon Turquoise/Coral Indirect Rim Light from behind the bar
-    const oceanBounceLight = new THREE.DirectionalLight(0x68eeff, 1.05);
-    oceanBounceLight.position.set(-3.2, 3.4, -5.2);
-    scene.add(oceanBounceLight);
+    const oceanRimLight = new THREE.DirectionalLight(0x7beeff, 0.92);
+    oceanRimLight.position.set(-3.4, 3.6, -5.0);
+    scene.add(oceanRimLight);
 
-    // Bounce 3: Warm Mahogany Countertop Radiosity Up-Fill
-    const counterUpFill = new THREE.PointLight(0xffcb8c, 1.35, 9.5, 1.2);
-    counterUpFill.position.set(-0.3, 0.72, 2.35);
-    scene.add(counterUpFill);
+    const barKeyFill = new THREE.PointLight(0xfcfdff, 0.72, 11, 1.2);
+    barKeyFill.position.set(-1.15, 1.45, 2.75);
+    scene.add(barKeyFill);
 
-    const leftTorchLight = new THREE.PointLight(0xff9230, 1.2, 12, 1.3);
-    leftTorchLight.position.set(-2.38, 2.32, -1.25);
+    const barRightFill = new THREE.PointLight(0xf8fbff, 0.72, 11, 1.2);
+    barRightFill.position.set(1.45, 1.45, 2.75);
+    scene.add(barRightFill);
+
+    // Clean front neutral fill aimed at the carved sunflower/vine frieze under the countertop overhang
+    const barFriezeFill = new THREE.DirectionalLight(0xfcfdff, 0.95);
+    barFriezeFill.position.set(0.0, 0.35, 4.6);
+    scene.add(barFriezeFill);
+
+    const leftTorchLight = new THREE.PointLight(0xff9230, 1.0, 12, 1.3);
+    leftTorchLight.position.set(-2.95, 1.4, -1.25);
     scene.add(leftTorchLight);
 
-    const rightTorchLight = new THREE.PointLight(0xff9230, 1.2, 12, 1.3);
-    rightTorchLight.position.set(2.38, 2.32, -1.25);
+    const rightTorchLight = new THREE.PointLight(0xff9230, 1.0, 12, 1.3);
+    rightTorchLight.position.set(2.95, 1.4, -1.25);
     scene.add(rightTorchLight);
 
     const beachFireLight = new THREE.PointLight(0xff7b32, 0.35, 10, 1.5);
-    beachFireLight.position.set(2.65, -0.45, -6.4);
+    beachFireLight.position.set(2.85, -1.5, -6.6);
     scene.add(beachFireLight);
 
     // =========================================================================
-    // 2. MAHOGANY BAR COUNTER + BAKED RADIOSITY + BAMBOO RELIEF + KENNEY PROPS
+    // 2. NEW PS2 CARVED TIKI BAR TABLE + 3 PS2 COCKTAILS ON COUNTERTOP (Y = 0)
     // =========================================================================
-    const barGroup = new THREE.Group();
+    const barStage = new THREE.Group();
+    scene.add(barStage);
 
-    const counterTopGeo = ensureUv1(new THREE.BoxGeometry(8.2, 0.34, 3.4));
-    const counterTopMat = new THREE.MeshPhongMaterial({
-      map: textures.barWood,
-      lightMap: counterLightMaps.noon,
-      lightMapIntensity: 2.1,
-      color: 0xffe2c7,
-      emissive: 0x382012,
-      flatShading: true,
-      specular: 0xbd8d60,
-      shininess: 34,
-    });
-    const counterTop = new THREE.Mesh(counterTopGeo, counterTopMat);
-    counterTop.position.set(0, -0.17, 0.25);
-    barGroup.add(counterTop);
+    const barTableAnchor = new THREE.Group();
+    barStage.add(barTableAnchor);
+    loadedModelRoots.push(barTableAnchor);
 
-    const counterApronMat = new THREE.MeshPhongMaterial({
-      map: textures.barBamboo,
-      bumpMap: textures.barRelief,
-      bumpScale: 0.035,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 1.55,
-      color: 0xd9a278,
-      emissive: 0x26150c,
-      flatShading: true,
-      shininess: 14,
-    });
-    const counterBody = new THREE.Mesh(
-      ensureUv1(new THREE.BoxGeometry(7.9, 1.4, 3.1)),
-      counterApronMat
+    gltfLoader.load(
+      TIKI_BAR_MODEL_URL,
+      ({ scene: tableModel }) => {
+        if (disposed) {
+          disposeLoadedModel(tableModel);
+          return;
+        }
+        tableModel.updateMatrixWorld(true);
+        const rawBounds = new THREE.Box3().setFromObject(tableModel);
+        const rawSize = rawBounds.getSize(new THREE.Vector3());
+        if (rawSize.x > 0) {
+          const scale = BAR_TARGET_WIDTH / rawSize.x;
+          tableModel.scale.setScalar(scale);
+        }
+        tableModel.updateMatrixWorld(true);
+        const fitted = new THREE.Box3().setFromObject(tableModel);
+        const fittedSize = fitted.getSize(new THREE.Vector3());
+        const centerX = (fitted.min.x + fitted.max.x) * 0.5;
+        const centerZ = (fitted.min.z + fitted.max.z) * 0.5;
+        // Align flat mahogany countertop surface precisely to Y = 0.0
+        const countertopLocalY = fitted.min.y + fittedSize.y * BAR_COUNTERTOP_HEIGHT_RATIO;
+        tableModel.position.set(-centerX, -countertopLocalY, -centerZ);
+
+        tunePs2BakedModel(tableModel, true);
+        barTableAnchor.add(tableModel);
+      },
+      undefined,
+      () => undefined
     );
-    counterBody.position.set(0, -1.04, 0.25);
-    barGroup.add(counterBody);
 
-    const bambooMat = new THREE.MeshPhongMaterial({
-      map: textures.barBamboo,
-      bumpMap: textures.barRelief,
-      bumpScale: 0.025,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 1.5,
-      color: 0xf8d79c,
-      emissive: 0x2c1d0c,
-      flatShading: true,
-      shininess: 24,
+    // Preload all 3 PS2 cocktails; ONLY the active served cocktail is visible on the counter at a time
+    const counterGroup = new THREE.Group();
+    barStage.add(counterGroup);
+
+    ROYAL_BAR_DRINKS.forEach((drink) => {
+      const anchor = new THREE.Group();
+      anchor.position.set(drink.counterOffsetX, 0.002, drink.counterOffsetZ);
+      anchor.rotation.y = drink.rotationY;
+      anchor.visible = drink.id === simRef.current.shownDrinkId;
+      counterGroup.add(anchor);
+      loadedModelRoots.push(anchor);
+      drinkAnchors.set(drink.id, anchor);
+
+      // Subtle grounded contact shadow beneath glass foot (fades softly as glass is lifted/served)
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: softShadowTex,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      });
+      const shadowDisk = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), shadowMat);
+      shadowDisk.rotation.x = -Math.PI / 2;
+      shadowDisk.position.y = 0.003;
+      shadowDisk.renderOrder = 1;
+      anchor.add(shadowDisk);
+      drinkShadows.set(drink.id, shadowMat);
+
+      // Subtle refracted tropical glass caustic pool beside glass stem
+      const causticMat = new THREE.MeshBasicMaterial({
+        map: causticTex,
+        color: drink.causticHex,
+        transparent: true,
+        opacity: 0.3,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const causticMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.54), causticMat);
+      causticMesh.rotation.x = -Math.PI / 2;
+      causticMesh.position.set(-0.11, 0.005, -0.05);
+      causticMesh.renderOrder = 2;
+      anchor.add(causticMesh);
+      drinkCaustics.set(drink.id, causticMesh);
+
+      gltfLoader.load(
+        drink.modelUrl,
+        ({ scene: drinkModel }) => {
+          if (disposed) {
+            disposeLoadedModel(drinkModel);
+            return;
+          }
+          drinkModel.updateMatrixWorld(true);
+          const bounds = new THREE.Box3().setFromObject(drinkModel);
+          const size = bounds.getSize(new THREE.Vector3());
+          if (size.y > 0) {
+            drinkModel.scale.setScalar(drink.modelHeight / size.y);
+          }
+          drinkModel.updateMatrixWorld(true);
+          const fitted = new THREE.Box3().setFromObject(drinkModel);
+          drinkModel.position.x -= (fitted.min.x + fitted.max.x) * 0.5;
+          drinkModel.position.y -= fitted.min.y;
+          drinkModel.position.z -= (fitted.min.z + fitted.max.z) * 0.5;
+
+          tunePs2BakedModel(drinkModel, false);
+          anchor.add(drinkModel);
+        },
+        undefined,
+        () => undefined
+      );
     });
-    const backRail = new THREE.Mesh(
-      ensureUv1(new THREE.CylinderGeometry(0.12, 0.12, 8.3, 7)),
-      bambooMat
-    );
-    backRail.rotation.z = Math.PI / 2;
-    backRail.position.set(0, -0.04, -1.42);
-    barGroup.add(backRail);
 
-    // Woven Golden Rattan Table Mat with Baked Multi-Bounce Radiosity
-    const rattanMatMaterial = new THREE.MeshPhongMaterial({
-      map: textures.rattanMat,
-      lightMap: counterLightMaps.noon,
-      lightMapIntensity: 1.75,
-      color: 0xffe8be,
-      emissive: 0x33200e,
-      flatShading: true,
-      shininess: 16,
-    });
-    const rattanBarMat = new THREE.Mesh(
-      ensureUv1(new THREE.BoxGeometry(2.6, 0.025, 1.65)),
-      rattanMatMaterial
-    );
-    rattanBarMat.position.set(0, 0.012, 0.04);
-    barGroup.add(rattanBarMat);
-
-    const coasterMat = new THREE.MeshPhongMaterial({
-      map: textures.coaster,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 1.55,
-      color: 0xfff5db,
-      emissive: 0x2b1d0d,
-      flatShading: true,
-      shininess: 18,
-    });
-    const coasterDisk = new THREE.Mesh(
-      ensureUv1(new THREE.CylinderGeometry(0.75, 0.79, 0.04, 10)),
-      coasterMat
-    );
-    coasterDisk.position.set(0, 0.038, 0);
-    barGroup.add(coasterDisk);
-
-    // Raytraced Colored Glass Refraction Caustic Projection Pool
-    const causticMat = new THREE.MeshBasicMaterial({
-      map: causticTex,
-      color: getCocktailCausticColor(firstPreset.id),
-      transparent: true,
-      opacity: 0.68,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const causticPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.55), causticMat);
-    causticPlane.rotation.x = -Math.PI / 2;
-    causticPlane.position.set(-0.42, 0.06, -0.18);
-    causticPlane.renderOrder = 2;
-    barGroup.add(causticPlane);
-
-    // Left Counter Prop: Carved Polynesian Tiki Idol illuminated by Baked Multi-Bounce Radiosity
-    const totemSideMat = new THREE.MeshPhongMaterial({
-      map: textures.barWood,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 1.95,
-      color: 0xd9ad82,
-      emissive: 0x3a2517,
-      flatShading: true,
-      shininess: 20,
-    });
-    const totemFrontMat = new THREE.MeshPhongMaterial({
-      map: textures.totemFront,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 2.15,
-      color: 0xfff0dc,
-      emissive: 0x453020,
-      flatShading: true,
-      shininess: 26,
-    });
-    const totemMesh = new THREE.Mesh(ensureUv1(new THREE.BoxGeometry(0.56, 1.24, 0.44)), [
-      totemSideMat,
-      totemSideMat,
-      totemSideMat,
-      totemSideMat,
-      totemFrontMat,
-      totemFrontMat,
-    ]);
-    totemMesh.position.set(-1.58, 0.62, -0.44);
-    totemMesh.rotation.y = 0.36;
-    barGroup.add(totemMesh);
-
-    // Right Counter Prop: Turned Koa-Wood Ice & Lime Dish with Studio Ice Reflections
-    const dishGroup = new THREE.Group();
-    const bowlMat = new THREE.MeshPhongMaterial({
-      map: textures.barWood,
-      lightMap: propLightMaps.noon,
-      lightMapIntensity: 1.85,
-      color: 0xf5ba80,
-      emissive: 0x382010,
-      flatShading: true,
-      shininess: 30,
-    });
-    const bowl = new THREE.Mesh(ensureUv1(new THREE.CylinderGeometry(0.4, 0.25, 0.26, 8)), bowlMat);
-    bowl.position.y = 0.13;
-    dishGroup.add(bowl);
-
-    const bowlIceMat = new THREE.MeshPhongMaterial({
-      map: textures.ice,
-      envMap: studioEnvMaps.noon,
-      reflectivity: 0.55,
-      combine: THREE.MixOperation,
-      color: 0xe8fbff,
-      flatShading: true,
-      specular: 0xffffff,
-      shininess: 96,
-    });
-    for (let k = 0; k < 4; k++) {
-      const a = (k / 4) * Math.PI * 2 + 0.4;
-      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.15, 0.17), bowlIceMat);
-      cube.position.set(Math.cos(a) * 0.13, 0.28 + (k % 2) * 0.05, Math.sin(a) * 0.13);
-      cube.rotation.set(k * 0.4, k * 0.7, 0.3);
-      dishGroup.add(cube);
-    }
-    const spareLime = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 0.05, 8),
-      new THREE.MeshPhongMaterial({
-        map: textures.lime,
-        alphaTest: 0.4,
-        flatShading: true,
-        shininess: 26,
-      })
-    );
-    spareLime.position.set(-0.22, 0.28, 0.22);
-    spareLime.rotation.set(0.65, 0.4, 0.35);
-    dishGroup.add(spareLime);
-    dishGroup.position.set(1.48, 0, -0.28);
-    barGroup.add(dishGroup);
-
-    // Curated Kenney CC0 Bar Props framed neatly along the telephoto counter wings (zero overlap!)
-    loadKenneyModel('/models/pirate/bottle-rum.glb', barGroup, [-2.14, 0.02, -0.78], 0.72, 0.32);
-    loadKenneyModel('/models/pirate/barrel.glb', barGroup, [-2.82, 0.02, -0.58], 0.84, 0.18);
-    loadKenneyModel('/models/food/cocktail.glb', barGroup, [-2.74, 0.02, 0.22], 0.62, -0.2);
-    loadKenneyModel('/models/holiday/lantern.glb', barGroup, [2.16, 0.02, -0.82], 0.64, -0.35);
-
-    const fruitDressing = new THREE.Group();
-    fruitDressing.position.set(2.28, 0.02, 0.18);
-    barGroup.add(fruitDressing);
-    loadKenneyModel('/models/food/pineapple.glb', fruitDressing, [0.22, 0, -0.28], 0.46, 0.4);
-    loadKenneyModel('/models/food/orange.glb', fruitDressing, [-0.24, 0, 0.16], 0.28);
-    loadKenneyModel('/models/food/lemon-half.glb', fruitDressing, [0.24, 0, 0.22], 0.26, -0.5);
-    loadKenneyModel('/models/food/cherries.glb', fruitDressing, [-0.14, 0, -0.34], 0.24);
-    loadKenneyModel('/models/food/coconut-half.glb', fruitDressing, [0.38, 0, -0.02], 0.31, 0.7);
-    loadKenneyModel('/models/food/strawberry.glb', fruitDressing, [0.02, 0, 0.34], 0.22, 0.5);
-    loadKenneyModel('/models/food/whipped-cream.glb', fruitDressing, [-0.36, 0, -0.14], 0.24, 0.35);
-
-    // Flanking Standing Bamboo Tiki Torches with Layered Additive Flames & Glow Sprite
+    // Flanking standing bamboo tiki torches behind the bar wings
     const fireGlowTexture = createFlameGlowTexture();
     const leftTorch = createRetroTikiTorch(textures, 0.4, fireGlowTexture);
-    leftTorch.root.position.set(-2.36, -1.78, -1.35);
-    barGroup.add(leftTorch.root);
+    leftTorch.root.position.set(-2.95, -2.9, -1.55);
+    barStage.add(leftTorch.root);
 
     const rightTorch = createRetroTikiTorch(textures, 3.6, fireGlowTexture);
-    rightTorch.root.position.set(2.36, -1.78, -1.35);
-    barGroup.add(rightTorch.root);
-
-    scene.add(barGroup);
+    rightTorch.root.position.set(2.95, -2.9, -1.55);
+    barStage.add(rightTorch.root);
 
     // =========================================================================
-    // 3. DYNAMIC ANGULAR PS1/PS2 OCEAN + WET SAND + SUN GLINTS + KENNEY COVE
+    // 3. TROPICAL HAWAII BEACH VISTA (OCEAN, SAND, PALMS, COVE PROPS)
     // =========================================================================
     const vistaGroup = new THREE.Group();
 
-    const skyCylGeo = new THREE.CylinderGeometry(36, 36, 26, 20, 1, true);
+    const skyCylGeo = new THREE.CylinderGeometry(36, 36, 28, 20, 1, true);
     skyCylGeo.scale(-1, 1, 1);
     const skyCylMat = new THREE.MeshBasicMaterial({
       map: textures.skyNoon,
       fog: false,
     });
     const skyCyl = new THREE.Mesh(skyCylGeo, skyCylMat);
-    skyCyl.position.set(0, 6.4, 0);
+    skyCyl.position.set(0, 5.2, 0);
     skyCyl.rotation.y = Math.PI * 0.5;
     vistaGroup.add(skyCyl);
 
-    const sandGeo = new THREE.PlaneGeometry(36, 7.5, 14, 4);
+    const sandGeo = new THREE.PlaneGeometry(38, 9.0, 14, 4);
     sandGeo.rotateX(-Math.PI / 2);
     applyVertexGradient(sandGeo, 'z', 0xc9a882, 0xfff4d6);
     const sandMat = new THREE.MeshPhongMaterial({
@@ -847,10 +821,10 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       shininess: 10,
     });
     const sandBeach = new THREE.Mesh(sandGeo, sandMat);
-    sandBeach.position.set(0, -1.72, -4.6);
+    sandBeach.position.set(0, -2.95, -4.4);
     vistaGroup.add(sandBeach);
 
-    const wetSandGeo = new THREE.PlaneGeometry(36, 0.92, 18, 2);
+    const wetSandGeo = new THREE.PlaneGeometry(38, 1.1, 18, 2);
     wetSandGeo.rotateX(-Math.PI / 2);
     const wetSand = new THREE.Mesh(
       wetSandGeo,
@@ -864,11 +838,10 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         shininess: 38,
       })
     );
-    wetSand.position.set(0, -1.685, -6.0);
+    wetSand.position.set(0, -2.91, -6.4);
     vistaGroup.add(wetSand);
 
-    // Dynamic Angular Faceted PS1/PS2 Ocean Water with Vertex Horizon Gradient
-    const oceanGeo = new THREE.PlaneGeometry(58, 44, 34, 24);
+    const oceanGeo = new THREE.PlaneGeometry(60, 44, 34, 24);
     oceanGeo.rotateX(-Math.PI / 2);
     applyVertexGradient(oceanGeo, 'z', 0x90a8b8, 0xdcf4eb);
     const oceanBaseY = new Float32Array(oceanGeo.attributes.position.count);
@@ -888,10 +861,10 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       flatShading: true,
     });
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-    oceanMesh.position.set(0, -1.76, -21.5);
+    oceanMesh.position.set(0, -2.96, -22.0);
     vistaGroup.add(oceanMesh);
 
-    const foamGeo = new THREE.PlaneGeometry(34, 0.48, 22, 2);
+    const foamGeo = new THREE.PlaneGeometry(36, 0.52, 22, 2);
     foamGeo.rotateX(-Math.PI / 2);
     const foamPos = foamGeo.attributes.position;
     const foamBaseZ = new Float32Array(foamPos.count);
@@ -904,10 +877,10 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       opacity: 0.36,
     });
     const foamRibbon = new THREE.Mesh(foamGeo, foamMat);
-    foamRibbon.position.set(0, -1.66, -6.2);
+    foamRibbon.position.set(0, -2.88, -6.6);
     vistaGroup.add(foamRibbon);
 
-    // Animated Sun / Moon Glint Path Sparkling Across the Faceted Ocean Waves
+    // Animated sun/moon ocean glints
     const glintCount = 48;
     const glintGeometry = new THREE.BufferGeometry();
     const glintPositions = new Float32Array(glintCount * 3);
@@ -917,11 +890,11 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     const glintBaseZ = new Float32Array(glintCount);
     for (let i = 0; i < glintCount; i++) {
       const depth = i / (glintCount - 1);
-      glintBaseX[i] = Math.sin(i * 12.9898) * (0.16 + depth * 1.15);
-      glintBaseZ[i] = -7.2 - depth * 25;
+      glintBaseX[i] = Math.sin(i * 12.9898) * (0.2 + depth * 1.3);
+      glintBaseZ[i] = -7.6 - depth * 25;
       glintSeeds[i] = i * 2.39996;
       glintPositions[i * 3] = glintBaseX[i];
-      glintPositions[i * 3 + 1] = -1.72;
+      glintPositions[i * 3 + 1] = -2.92;
       glintPositions[i * 3 + 2] = glintBaseZ[i];
     }
     glintGeometry.setAttribute('position', new THREE.BufferAttribute(glintPositions, 3));
@@ -946,38 +919,37 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     sunGlints.frustumCulled = false;
     vistaGroup.add(sunGlints);
 
-    // Swaying PS1 Palms + Distant Kenney Cove Palms, Rocks, Sailboat & Fire Basket
-    const palmLeft = createPs1PalmTree(textures, 1.15, 0.3);
-    palmLeft.position.set(-3.45, -1.65, -7.6);
+    // Swaying coastal palms + distant island cove props
+    const palmLeft = createPs1PalmTree(textures, 1.24, 0.3);
+    palmLeft.position.set(-4.1, -2.9, -7.8);
     palmLeft.rotation.y = 0.45;
     vistaGroup.add(palmLeft);
 
-    const palmRight = createPs1PalmTree(textures, 1.18, -0.28);
-    palmRight.position.set(3.55, -1.65, -7.8);
+    const palmRight = createPs1PalmTree(textures, 1.26, -0.28);
+    palmRight.position.set(4.2, -2.9, -8.0);
     palmRight.rotation.y = -0.35;
     vistaGroup.add(palmRight);
 
-    const leftKenneyPalm = loadKenneyModel(
+    const leftCovePalm = loadCoveProp(
       '/models/pirate/palm-bend.glb',
       vistaGroup,
-      [-4.15, -1.68, -9.3],
-      3.9,
+      [-4.9, -2.92, -9.6],
+      4.2,
       0.25
     );
-    const rightKenneyPalm = loadKenneyModel(
+    const rightCovePalm = loadCoveProp(
       '/models/pirate/palm-straight.glb',
       vistaGroup,
-      [4.2, -1.68, -9.5],
-      3.8,
+      [5.0, -2.92, -9.8],
+      4.1,
       -0.25
     );
-    animatedModelPalms.push(leftKenneyPalm, rightKenneyPalm);
-    loadKenneyModel('/models/pirate/rocks-sand-a.glb', vistaGroup, [-4.35, -1.7, -7.6], 1.65, 0.2);
-    loadKenneyModel('/models/pirate/rocks-sand-b.glb', vistaGroup, [4.45, -1.7, -7.8], 1.55, -0.3);
-    loadKenneyModel('/models/watercraft/boat-sail.glb', vistaGroup, [1.85, -1.42, -16.8], 2.05, 0.55);
-    loadKenneyModel('/models/graveyard/fire-basket.glb', vistaGroup, [2.65, -1.68, -6.5], 1.05, 0.2);
+    animatedModelPalms.push(leftCovePalm, rightCovePalm);
+    loadCoveProp('/models/pirate/rocks-sand-a.glb', vistaGroup, [-4.8, -2.94, -7.8], 1.75, 0.2);
+    loadCoveProp('/models/pirate/rocks-sand-b.glb', vistaGroup, [4.9, -2.94, -8.0], 1.65, -0.3);
+    loadCoveProp('/models/watercraft/boat-sail.glb', vistaGroup, [1.85, -2.62, -17.2], 2.2, 0.55);
+    loadCoveProp('/models/graveyard/fire-basket.glb', vistaGroup, [2.85, -2.92, -6.6], 1.15, 0.2);
 
-    // Warm living ember glow sprite nested inside the beach fire basket
     const beachFireGlowMat = new THREE.SpriteMaterial({
       map: fireGlowTexture,
       color: 0xff8c30,
@@ -987,527 +959,51 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       depthWrite: false,
     });
     const beachFireGlow = new THREE.Sprite(beachFireGlowMat);
-    beachFireGlow.position.set(2.65, -0.86, -6.5);
-    beachFireGlow.scale.set(0.85, 1.05, 1);
+    beachFireGlow.position.set(2.85, -2.02, -6.6);
+    beachFireGlow.scale.set(0.88, 1.08, 1);
     vistaGroup.add(beachFireGlow);
-
-    const awning = new THREE.Mesh(
-      new THREE.PlaneGeometry(12, 2.8),
-      new THREE.MeshPhongMaterial({
-        map: textures.thatch,
-        color: 0xedd39d,
-        flatShading: true,
-        side: THREE.DoubleSide,
-      })
-    );
-    awning.position.set(0, 4.45, -1.3);
-    awning.rotation.x = 0.55;
-    vistaGroup.add(awning);
 
     scene.add(vistaGroup);
 
-    // =========================================================================
-    // 4. 1999 CG RAYTRACED CRYSTAL GLASSWARE + CONDENSATION + SPECULAR STREAKS
-    // =========================================================================
-    const cocktailRoot = new THREE.Group();
-    cocktailRoot.position.set(0, 0.058, 0);
-    scene.add(cocktailRoot);
-
-    let liquidBodyGroup = new THREE.Group();
-    let drinkSurfaceGroup = new THREE.Group();
-    let submergedIceGroup = new THREE.Group();
-    let umbrellaSpinner: THREE.Group | null = null;
-    let umbrellaPivot: THREE.Group | null = null;
-    let strawPivot: THREE.Group | null = null;
-    let activeEnvMaterials: THREE.MeshPhongMaterial[] = [];
-    let interactiveTargets: THREE.Object3D[] = [];
-    const disposableDrinkResources: Array<{ dispose: () => void }> = [];
-
-    const track = <T extends { dispose: () => void }>(res: T): T => {
-      disposableDrinkResources.push(res);
-      return res;
-    };
-
-    const clearDrinkMeshes = () => {
-      while (cocktailRoot.children.length > 0) {
-        cocktailRoot.remove(cocktailRoot.children[0]);
-      }
-      while (disposableDrinkResources.length > 0) {
-        disposableDrinkResources.pop()?.dispose();
-      }
-      interactiveTargets = [];
-      activeEnvMaterials = [];
-      umbrellaSpinner = null;
-      umbrellaPivot = null;
-      strawPivot = null;
-    };
-
-    const rebuildDrink = () => {
-      clearDrinkMeshes();
-      const preset = presetRef.current;
-      const spec = getGlassGeometrySpec(preset.glassShape);
-      const segs = spec.radialSegments;
-      const curEnvMap = studioEnvMaps[simRef.current.beachTime];
-
-      causticMat.color.setHex(getCocktailCausticColor(preset.id));
-
-      // 1. Luminous Backlit Multi-Layered Retro Liquid Volumes
-      liquidBodyGroup = new THREE.Group();
-      const fullSlices = computeLayerSlices(
-        preset.layers,
-        1.0,
-        spec.cavityBottomY,
-        spec.cavityTopY
-      );
-
-      fullSlices.forEach((slice, idx) => {
-        const y0 = slice.yBottom;
-        const y1 = slice.yTop;
-        const h = Math.max(0.02, y1 - y0);
-        const r0 = spec.radiusAtY(y0) * 0.96;
-        const r1 = spec.radiusAtY(y1) * 0.96;
-        const rMid = spec.radiusAtY((y0 + y1) * 0.5) * 0.96;
-
-        const pts = [
-          new THREE.Vector2(Math.max(0.01, r0), 0),
-          new THREE.Vector2(Math.max(0.01, rMid), h * 0.5),
-          new THREE.Vector2(Math.max(0.01, r1), h),
-        ];
-        const sliceGeo = track(new THREE.LatheGeometry(pts, segs));
-        const baseCol = new THREE.Color(slice.layer.color).lerp(new THREE.Color(0xffffff), 0.1);
-        const sliceMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.liquidPulp,
-            color: baseCol,
-            emissive: new THREE.Color(slice.layer.color).multiplyScalar(0.42),
-            specular: 0xfffdf0,
-            shininess: 68,
-            flatShading: true,
-            transparent: slice.layer.opacity < 0.98,
-            opacity: slice.layer.opacity,
-          })
-        );
-        const mesh = new THREE.Mesh(sliceGeo, sliceMat);
-        mesh.position.y = y0;
-        mesh.userData = { hitKind: 'drink' };
-        liquidBodyGroup.add(mesh);
-        interactiveTargets.push(mesh);
-
-        if (idx === 0) {
-          const botCap = new THREE.Mesh(
-            track(new THREE.CircleGeometry(r0, segs)),
-            sliceMat
-          );
-          botCap.rotation.x = Math.PI / 2;
-          botCap.position.y = y0 + 0.002;
-          liquidBodyGroup.add(botCap);
-        }
-      });
-      cocktailRoot.add(liquidBodyGroup);
-
-      // 2. Steady Faceted Drink Top Surface (Meniscus + Crystal Ice / Foam Swirl)
-      drinkSurfaceGroup = new THREE.Group();
-      const topLayer = preset.layers[preset.layers.length - 1];
-      const topR = spec.radiusAtY(spec.cavityTopY) * 0.95;
-
-      const meniscusGeo = track(new THREE.CircleGeometry(topR, segs));
-      const meniscusMat = track(
-        new THREE.MeshPhongMaterial({
-          map: textures.liquidPulp,
-          color: new THREE.Color(topLayer.color).lerp(new THREE.Color(0xffffff), 0.24),
-          emissive: new THREE.Color(topLayer.color).multiplyScalar(0.32),
-          specular: 0xffffff,
-          shininess: 88,
-          flatShading: true,
-        })
-      );
-      const meniscus = new THREE.Mesh(meniscusGeo, meniscusMat);
-      meniscus.rotation.x = -Math.PI / 2;
-      meniscus.userData = { hitKind: 'drink' };
-      drinkSurfaceGroup.add(meniscus);
-      interactiveTargets.push(meniscus);
-
-      if (preset.topStyle === 'coconut-cream-swirl') {
-        const creamMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.liquidFoam,
-            color: 0xfffff8,
-            emissive: 0x3b362b,
-            specular: 0xffffff,
-            shininess: 36,
-            flatShading: true,
-          })
-        );
-        const tier1 = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(topR * 0.62, topR * 0.84, 0.16, 8)),
-          creamMat
-        );
-        tier1.position.y = 0.08;
-        const tier2 = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(topR * 0.34, topR * 0.6, 0.15, 8)),
-          creamMat
-        );
-        tier2.position.y = 0.22;
-        const peak = new THREE.Mesh(track(new THREE.ConeGeometry(topR * 0.34, 0.22, 8)), creamMat);
-        peak.position.y = 0.39;
-        peak.rotation.z = 0.12;
-        drinkSurfaceGroup.add(tier1, tier2, peak);
-      } else {
-        const surfIceMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.ice,
-            envMap: curEnvMap,
-            reflectivity: 0.58,
-            combine: THREE.MixOperation,
-            color: 0xeefdff,
-            specular: 0xffffff,
-            shininess: 115,
-            flatShading: true,
-            transparent: true,
-            opacity: 0.88,
-          })
-        );
-        activeEnvMaterials.push(surfIceMat);
-        const iceCount = preset.defaultIceCount;
-        for (let i = 0; i < iceCount; i++) {
-          const ang = (i / iceCount) * Math.PI * 2 + 0.35;
-          const dist = topR * (i === 0 ? 0.12 : 0.44);
-          const cubeGeo = track(new THREE.BoxGeometry(0.21, 0.16, 0.21));
-          const cube = new THREE.Mesh(cubeGeo, surfIceMat);
-          cube.position.set(Math.cos(ang) * dist, 0.04 + (i % 2) * 0.03, Math.sin(ang) * dist);
-          cube.rotation.set(0.22 * (i + 1), ang, 0.18 * (i % 3));
-          drinkSurfaceGroup.add(cube);
-        }
-      }
-      cocktailRoot.add(drinkSurfaceGroup);
-
-      // 3. Submerged Faceted Ice Cubes
-      submergedIceGroup = new THREE.Group();
-      const subIceMat = track(
-        new THREE.MeshPhongMaterial({
-          map: textures.ice,
-          envMap: curEnvMap,
-          reflectivity: 0.45,
-          combine: THREE.MixOperation,
-          color: 0xe4f9ff,
-          specular: 0xffffff,
-          shininess: 92,
-          flatShading: true,
-          transparent: true,
-          opacity: 0.68,
-        })
-      );
-      activeEnvMaterials.push(subIceMat);
-      for (let i = 0; i < 4; i++) {
-        const geo = track(new THREE.BoxGeometry(0.18, 0.18, 0.18));
-        const mesh = new THREE.Mesh(geo, subIceMat);
-        mesh.rotation.set(i * 0.6, i * 0.9, 0.4);
-        mesh.userData = {
-          baseAngle: (i / 4) * Math.PI * 2 + 0.5,
-          radialFrac: 0.56,
-          depthOffset: 0.24 + i * 0.16,
-        };
-        submergedIceGroup.add(mesh);
-      }
-      cocktailRoot.add(submergedIceGroup);
-
-      // 4. Cut-Crystal Glassware with Condensation Bump, Studio Reflection EnvMap, Rim & Specular Streaks
-      const lathePts = spec.outerPoints.map((p) => new THREE.Vector2(p.r, p.y));
-      const glassGeo = track(new THREE.LatheGeometry(lathePts, segs));
-      const glassMat = track(
-        new THREE.MeshPhongMaterial({
-          map: textures.glassCrystal,
-          bumpMap: textures.glassCondensation,
-          bumpScale: 0.028,
-          envMap: curEnvMap,
-          reflectivity: 0.68,
-          combine: THREE.MixOperation,
-          color: 0xecfbff,
-          specular: 0xffffff,
-          shininess: 145,
-          emissive: 0x102e3a,
-          emissiveIntensity: 0.16,
-          flatShading: true,
-          transparent: true,
-          opacity: 0.28,
-          depthWrite: false,
-        })
-      );
-      activeEnvMaterials.push(glassMat);
-      const glassMesh = new THREE.Mesh(glassGeo, glassMat);
-      glassMesh.renderOrder = 4;
-      glassMesh.userData = { hitKind: 'drink' };
-      cocktailRoot.add(glassMesh);
-      interactiveTargets.push(glassMesh);
-
-      const shamGeo = track(
-        new THREE.CylinderGeometry(spec.shamRadius, spec.shamRadius * 0.94, spec.shamHeight, segs)
-      );
-      const shamMat = track(
-        new THREE.MeshPhongMaterial({
-          map: textures.glassCrystal,
-          bumpMap: textures.glassRelief,
-          bumpScale: 0.035,
-          envMap: curEnvMap,
-          reflectivity: 0.62,
-          combine: THREE.MixOperation,
-          color: 0xd4f3fc,
-          specular: 0xffffff,
-          shininess: 120,
-          flatShading: true,
-          transparent: true,
-          opacity: 0.48,
-          depthWrite: false,
-        })
-      );
-      activeEnvMaterials.push(shamMat);
-      const sham = new THREE.Mesh(shamGeo, shamMat);
-      sham.position.y = spec.shamHeight * 0.5 + 0.01;
-      sham.renderOrder = 3;
-      cocktailRoot.add(sham);
-
-      // Subtle Glass Rim Highlight & Two Soft Specular Streaks (replaces harsh wireframe edges)
-      const rimY = spec.rimY;
-      const rimR = spec.rimRadius;
-      const rimPoints = Array.from({ length: segs }, (_, index) => {
-        const angle = (index / segs) * Math.PI * 2;
-        return new THREE.Vector3(Math.cos(angle) * rimR, rimY, Math.sin(angle) * rimR);
-      });
-      const rimGeo = track(new THREE.BufferGeometry().setFromPoints(rimPoints));
-      const rimMat = track(
-        new THREE.LineBasicMaterial({
-          color: 0xdaf8ff,
-          transparent: true,
-          opacity: 0.22,
-          depthWrite: false,
-        })
-      );
-      const rimHighlight = new THREE.LineLoop(rimGeo, rimMat);
-      rimHighlight.renderOrder = 5;
-      cocktailRoot.add(rimHighlight);
-
-      const streakMat = track(
-        new THREE.MeshBasicMaterial({
-          color: 0xe2f9ff,
-          transparent: true,
-          opacity: 0.13,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-      const streakHeight = rimY - spec.cavityBottomY;
-      [
-        {
-          angle: 0.48,
-          width: 0.042,
-          height: streakHeight * 0.82,
-          y: spec.cavityBottomY + streakHeight * 0.48,
-        },
-        {
-          angle: -0.92,
-          width: 0.026,
-          height: streakHeight * 0.56,
-          y: spec.cavityBottomY + streakHeight * 0.4,
-        },
-      ].forEach(({ angle, width: streakW, height: streakH, y }) => {
-        const streak = new THREE.Mesh(track(new THREE.PlaneGeometry(streakW, streakH)), streakMat);
-        streak.position.set(Math.sin(angle) * rimR * 0.96, y, Math.cos(angle) * rimR * 0.96);
-        streak.rotation.y = angle;
-        streak.renderOrder = 5;
-        cocktailRoot.add(streak);
-      });
-
-      // 5. Classic Retro Garnishes
-      if (preset.garnishes.includes('straw')) {
-        strawPivot = new THREE.Group();
-        const strawMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.straw,
-            flatShading: true,
-            shininess: 28,
-          })
-        );
-        const lowerStraw = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(0.036, 0.036, rimY - spec.cavityBottomY + 0.52, 6)),
-          strawMat
-        );
-        lowerStraw.position.set(0, (rimY + spec.cavityBottomY) * 0.5 + 0.16, 0);
-        const upperStraw = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 6)),
-          strawMat
-        );
-        upperStraw.position.set(-0.18, rimY + 0.5, 0);
-        upperStraw.rotation.z = 0.62;
-        strawPivot.add(lowerStraw, upperStraw);
-        strawPivot.position.set(-rimR * 0.34, 0, -0.08);
-        strawPivot.rotation.z = 0.15;
-        cocktailRoot.add(strawPivot);
-      }
-
-      if (preset.garnishes.includes('umbrella')) {
-        umbrellaPivot = new THREE.Group();
-        umbrellaPivot.position.set(rimR * 0.24, rimY - 0.14, -0.08);
-        umbrellaPivot.rotation.z = -0.36;
-        umbrellaPivot.rotation.x = 0.1;
-
-        const pickMat = track(
-          new THREE.MeshPhongMaterial({ color: 0xedd090, flatShading: true })
-        );
-        const stick = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(0.018, 0.018, 1.38, 6)),
-          pickMat
-        );
-        stick.position.y = 0.28;
-        umbrellaPivot.add(stick);
-
-        umbrellaSpinner = new THREE.Group();
-        umbrellaSpinner.position.y = 0.88;
-
-        const canopyGeo = track(new THREE.ConeGeometry(0.68, 0.28, 12, 1, true));
-        applyRadialPinwheelUvs(canopyGeo, 0.28);
-        const canopyMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.umbrella,
-            side: THREE.DoubleSide,
-            flatShading: true,
-            shininess: 22,
-          })
-        );
-        const canopy = new THREE.Mesh(canopyGeo, canopyMat);
-        canopy.userData = { hitKind: 'umbrella' };
-        umbrellaSpinner.add(canopy);
-        interactiveTargets.push(canopy);
-
-        const finial = new THREE.Mesh(
-          track(new THREE.ConeGeometry(0.05, 0.09, 6)),
-          pickMat
-        );
-        finial.position.y = 0.16;
-        umbrellaSpinner.add(finial);
-
-        umbrellaPivot.add(umbrellaSpinner);
-        cocktailRoot.add(umbrellaPivot);
-      }
-
-      if (preset.garnishes.includes('pineapple')) {
-        const pineGeo = track(
-          new THREE.CylinderGeometry(0.36, 0.36, 0.11, 5, 1, false, 0, Math.PI * 0.65)
-        );
-        const pineMat = track(
-          new THREE.MeshPhongMaterial({
-            map: textures.pineapple,
-            color: 0xffdc55,
-            emissive: 0x3b2806,
-            flatShading: true,
-            shininess: 32,
-          })
-        );
-        const pine = new THREE.Mesh(pineGeo, pineMat);
-        pine.position.set(rimR * 0.88, rimY + 0.03, 0.24);
-        pine.rotation.set(Math.PI * 0.48, 0.4, -0.55);
-        cocktailRoot.add(pine);
-      }
-
-      if (preset.garnishes.includes('mint-lime')) {
-        const limeWheel = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(0.26, 0.26, 0.055, 8)),
-          track(
-            new THREE.MeshPhongMaterial({
-              map: textures.lime,
-              alphaTest: 0.42,
-              emissive: 0x132b08,
-              flatShading: true,
-              shininess: 28,
-            })
-          )
-        );
-        limeWheel.position.set(-rimR * 0.86, rimY + 0.02, 0.28);
-        limeWheel.rotation.set(Math.PI * 0.46, -0.35, 0.45);
-        cocktailRoot.add(limeWheel);
-      }
-
-      if (preset.garnishes.includes('cherry')) {
-        const cherryGroup = new THREE.Group();
-        const cherryMat = track(
-          new THREE.MeshPhongMaterial({
-            color: 0xe61932,
-            envMap: curEnvMap,
-            reflectivity: 0.38,
-            combine: THREE.MixOperation,
-            specular: 0xffe0e6,
-            shininess: 120,
-            flatShading: true,
-          })
-        );
-        activeEnvMaterials.push(cherryMat);
-        const berry = new THREE.Mesh(track(new THREE.IcosahedronGeometry(0.115, 0)), cherryMat);
-        const stem = new THREE.Mesh(
-          track(new THREE.CylinderGeometry(0.011, 0.014, 0.3, 5)),
-          track(new THREE.MeshPhongMaterial({ color: 0x458e2b, flatShading: true }))
-        );
-        stem.position.set(0.04, 0.19, 0);
-        stem.rotation.z = -0.32;
-        cherryGroup.add(berry, stem);
-        cherryGroup.position.set(
-          preset.topStyle === 'coconut-cream-swirl' ? 0.05 : rimR * 0.46,
-          preset.topStyle === 'coconut-cream-swirl' ? spec.cavityTopY + 0.36 : rimY + 0.08,
-          0.26
-        );
-        cocktailRoot.add(cherryGroup);
+    const serveDrink = (drinkId: RoyalBarDrinkId) => {
+      const sim = simRef.current;
+      if (drinkId === sim.shownDrinkId && sim.swapPhase === 'idle') return;
+      sim.nextDrinkId = drinkId;
+      if (sim.swapPhase === 'idle') {
+        sim.swapPhase = 'exit';
+        sim.swapStartMs = performance.now();
+        sim.clinkPlayed = false;
+      } else if (sim.swapPhase === 'enter' && drinkId !== sim.shownDrinkId) {
+        sim.swapPhase = 'exit';
+        sim.swapStartMs = performance.now();
+        sim.clinkPlayed = false;
       }
     };
 
     const updateBeachLighting = (mood: BeachTimeId) => {
-      const cLm = counterLightMaps[mood];
-      const pLm = propLightMaps[mood];
       const env = studioEnvMaps[mood];
-
-      counterTopMat.lightMap = cLm;
-      rattanMatMaterial.lightMap = cLm;
-      counterApronMat.lightMap = pLm;
-      bambooMat.lightMap = pLm;
-      coasterMat.lightMap = pLm;
-      totemSideMat.lightMap = pLm;
-      totemFrontMat.lightMap = pLm;
-      bowlMat.lightMap = pLm;
-      bowlIceMat.envMap = env;
-      activeEnvMaterials.forEach((m) => {
-        m.envMap = env;
-        m.needsUpdate = true;
-      });
-      [
-        counterTopMat,
-        rattanMatMaterial,
-        counterApronMat,
-        bambooMat,
-        coasterMat,
-        totemSideMat,
-        totemFrontMat,
-        bowlMat,
-        bowlIceMat,
-      ].forEach((m) => {
-        m.needsUpdate = true;
+      envAwareGlassMaterials.forEach((mat) => {
+        mat.envMap = env;
+        mat.needsUpdate = true;
       });
 
       if (mood === 'noon') {
         skyCylMat.map = textures.skyNoon;
         skyCylMat.color.setHex(0xffffff);
-        scene.background = new THREE.Color(0x4eb8f0);
+        scene.background = new THREE.Color(0x52bcf0);
         scene.fog = new THREE.Fog(0x9be2fa, 18, 46);
-        hemiLight.color.setHex(0xd9f5ff);
-        hemiLight.groundColor.setHex(0xa86f3e);
-        hemiLight.intensity = 1.55;
-        sunLight.color.setHex(0xfff6dc);
-        sunLight.intensity = 1.95;
-        sunLight.position.set(4.6, 7.6, 4.2);
-        oceanBounceLight.color.setHex(0x68eeff);
-        oceanBounceLight.intensity = 1.05;
-        counterUpFill.color.setHex(0xffcb8c);
-        counterUpFill.intensity = 1.35;
-        causticPlane.position.set(-0.46, 0.06, -0.22);
-        causticPlane.rotation.z = 0.42;
-        causticMat.opacity = 0.78;
+        hemiLight.color.setHex(0xf2faff);
+        hemiLight.groundColor.setHex(0x99958d);
+        hemiLight.intensity = 1.35;
+        sunLight.color.setHex(0xffffff);
+        sunLight.intensity = 1.48;
+        sunLight.position.set(2.4, 6.8, 5.4);
+        oceanRimLight.color.setHex(0xa8f2ff);
+        oceanRimLight.intensity = 0.72;
+        barKeyFill.color.setHex(0xfcfdff);
+        barKeyFill.intensity = 0.72;
+        barRightFill.color.setHex(0xf8fbff);
+        barRightFill.intensity = 0.72;
         oceanMat.color.setHex(0x3ce4fa);
         oceanMat.specular.setHex(0xe6feff);
         oceanMat.emissive.setHex(0x092c38);
@@ -1519,19 +1015,18 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         skyCylMat.color.setHex(0xffe6d8);
         scene.background = new THREE.Color(0xcc6b52);
         scene.fog = new THREE.Fog(0xd88c72, 18, 46);
-        hemiLight.color.setHex(0xffbe94);
-        hemiLight.groundColor.setHex(0x7a4220);
-        hemiLight.intensity = 1.35;
-        sunLight.color.setHex(0xffa458);
-        sunLight.intensity = 1.82;
-        sunLight.position.set(-5.2, 3.6, 3.0);
-        oceanBounceLight.color.setHex(0xff8e68);
-        oceanBounceLight.intensity = 0.95;
-        counterUpFill.color.setHex(0xffa85e);
-        counterUpFill.intensity = 1.45;
-        causticPlane.position.set(0.54, 0.06, -0.18);
-        causticPlane.rotation.z = -0.35;
-        causticMat.opacity = 0.82;
+        hemiLight.color.setHex(0xffc9a6);
+        hemiLight.groundColor.setHex(0x80543a);
+        hemiLight.intensity = 1.22;
+        sunLight.color.setHex(0xffb878);
+        sunLight.intensity = 1.52;
+        sunLight.position.set(-4.8, 3.8, 3.8);
+        oceanRimLight.color.setHex(0xffa682);
+        oceanRimLight.intensity = 0.8;
+        barKeyFill.color.setHex(0xffc48e);
+        barKeyFill.intensity = 0.92;
+        barRightFill.color.setHex(0xffcc9a);
+        barRightFill.intensity = 0.85;
         oceanMat.color.setHex(0x6eb8cc);
         oceanMat.specular.setHex(0xffcf87);
         oceanMat.emissive.setHex(0x3c798c);
@@ -1543,19 +1038,18 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         skyCylMat.color.setHex(0x5a7bc2);
         scene.background = new THREE.Color(0x1e305a);
         scene.fog = new THREE.Fog(0x364f78, 15, 44);
-        hemiLight.color.setHex(0x88abef);
-        hemiLight.groundColor.setHex(0x693e22);
-        hemiLight.intensity = 1.18;
-        sunLight.color.setHex(0xb4d2ff);
-        sunLight.intensity = 1.15;
-        sunLight.position.set(2.8, 5.4, 2.8);
-        oceanBounceLight.color.setHex(0x5aa4ea);
-        oceanBounceLight.intensity = 0.88;
-        counterUpFill.color.setHex(0xffae58);
-        counterUpFill.intensity = 2.15;
-        causticPlane.position.set(-0.26, 0.06, 0.22);
-        causticPlane.rotation.z = 0.95;
-        causticMat.opacity = 0.74;
+        hemiLight.color.setHex(0x98b8f2);
+        hemiLight.groundColor.setHex(0x5e4a3b);
+        hemiLight.intensity = 1.05;
+        sunLight.color.setHex(0xc4dcff);
+        sunLight.intensity = 1.02;
+        sunLight.position.set(2.8, 5.4, 3.2);
+        oceanRimLight.color.setHex(0x66b0f0);
+        oceanRimLight.intensity = 0.82;
+        barKeyFill.color.setHex(0xffbe78);
+        barKeyFill.intensity = 1.25;
+        barRightFill.color.setHex(0xffc88a);
+        barRightFill.intensity = 1.15;
         oceanMat.color.setHex(0x5c9dc2);
         oceanMat.specular.setHex(0xffc782);
         oceanMat.emissive.setHex(0x285678);
@@ -1566,47 +1060,21 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
       sandMat.map = mood === 'noon' ? textures.sand : textures.wetSand;
       sandMat.needsUpdate = true;
-      beachFireLight.intensity = mood === 'torch' ? 1.85 : mood === 'sunset' ? 0.85 : 0.24;
-      postMat.uniforms.uBloomStrength.value = mood === 'torch' ? 0.28 : mood === 'sunset' ? 0.22 : 0.12;
+      beachFireLight.intensity = mood === 'torch' ? 1.85 : mood === 'sunset' ? 0.85 : 0.08;
+      postMat.uniforms.uBloomStrength.value =
+        mood === 'torch' ? 0.22 : mood === 'sunset' ? 0.16 : 0.08;
       skyCylMat.needsUpdate = true;
     };
 
     sceneHandlesRef.current = {
-      rebuildDrink,
       updateBeachLighting,
+      serveDrink,
     };
 
-    rebuildDrink();
     updateBeachLighting(simRef.current.beachTime);
 
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-
-    const onPointerClick = (ev: MouseEvent) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
-
-      raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(interactiveTargets, false);
-      if (hits.length === 0) return;
-
-      const kind = hits[0].object.userData?.hitKind;
-      if (kind === 'umbrella') {
-        simRef.current.umbrellaSpinVel = 13.5;
-        simRef.current.umbrellaTilt = 0.2;
-        audioRef.current?.playUmbrellaFlick();
-      } else {
-        simRef.current.stirEnergy = 1.0;
-        audioRef.current?.playIceClink(2);
-      }
-    };
-
-    renderer.domElement.addEventListener('click', onPointerClick);
-
-    const renderPs1Pass = () => {
-      renderer.setRenderTarget(ps1Target);
+    const renderPs2Pass = () => {
+      renderer.setRenderTarget(ps2Target);
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
       renderer.render(postScene, postCam);
@@ -1625,11 +1093,11 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      const nextH = Math.max(240, Math.min(448, Math.round((ps1ResW * h) / w)));
-      ps1Target.setSize(ps1ResW, nextH);
-      postMat.uniforms.uResolution.value.set(ps1ResW, nextH);
-      postMat.uniforms.uTexelSize.value.set(1 / ps1ResW, 1 / nextH);
-      renderPs1Pass();
+      const nextH = Math.max(240, Math.min(480, Math.round((ps2ResW * h) / w)));
+      ps2Target.setSize(ps2ResW, nextH);
+      postMat.uniforms.uResolution.value.set(ps2ResW, nextH);
+      postMat.uniforms.uTexelSize.value.set(1 / ps2ResW, 1 / nextH);
+      renderPs2Pass();
     });
     resizeObs.observe(container);
 
@@ -1661,67 +1129,110 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     const tick = () => {
       if (disposed) return;
       const nowMs = performance.now();
-      const dt = Math.min(0.08, Math.max(0.001, (nowMs - prevMs) / 1000));
+      const rawDt = Math.max(0.001, (nowMs - prevMs) / 1000);
+      const dt = Math.min(0.08, rawDt);
       const elapsed = (nowMs - startMs) / 1000;
       prevMs = nowMs;
 
       const sim = simRef.current;
-      const spec = getGlassGeometrySpec(presetRef.current.glassShape);
 
-      sim.liquidLevelCurr = THREE.MathUtils.damp(
-        sim.liquidLevelCurr,
-        sim.liquidLevelTarget,
-        6.5,
-        dt
-      );
-      const lvl = Math.max(0.04, sim.liquidLevelCurr);
-      const surfY = spec.cavityBottomY + (spec.cavityTopY - spec.cavityBottomY) * lvl;
-      const surfRadius = spec.radiusAtY(surfY);
-      const topRefRadius = Math.max(0.2, spec.radiusAtY(spec.cavityTopY));
-      const rScale = Math.max(0.4, surfRadius / topRefRadius);
+      // Stationary slightly top-down camera — bar counter remains completely still!
+      camera.position.set(fixedCamX, fixedCamY, fixedCamZ);
+      camera.lookAt(fixedLookX, fixedLookY, fixedLookZ);
 
-      liquidBodyGroup.position.y = spec.cavityBottomY * (1 - lvl);
-      liquidBodyGroup.scale.set(rScale, lvl, rScale);
-
-      sim.stirEnergy = THREE.MathUtils.damp(sim.stirEnergy, 0, 2.4, dt);
-      if (sim.stirEnergy > 0.002) {
-        sim.stirPhase += dt * (1.2 + sim.stirEnergy * 6.0);
+      // Single-cocktail bartender clear-and-serve swap animation (continuous wall-clock timeline)
+      const EXIT_MS = 260;
+      const ENTER_MS = 340;
+      if (sim.swapPhase !== 'idle') {
+        const elapsedSwap = Math.max(0, nowMs - sim.swapStartMs);
+        if (elapsedSwap < EXIT_MS) {
+          const t = elapsedSwap / EXIT_MS;
+          const easeIn = t * t * (2.2 - 1.2 * t);
+          const curSpec = getRoyalBarDrink(sim.shownDrinkId);
+          const curAnchor = drinkAnchors.get(sim.shownDrinkId);
+          drinkAnchors.forEach((anchor, id) => {
+            anchor.visible = id === sim.shownDrinkId;
+          });
+          if (curAnchor) {
+            curAnchor.position.set(
+              curSpec.counterOffsetX + easeIn * 1.85,
+              0.002 + easeIn * 0.16,
+              curSpec.counterOffsetZ + easeIn * 0.14
+            );
+            curAnchor.rotation.set(0, curSpec.rotationY - easeIn * 0.14, -easeIn * 0.06);
+          }
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58 * (1 - easeIn);
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3 * (1 - easeIn);
+        } else if (elapsedSwap < EXIT_MS + ENTER_MS) {
+          sim.shownDrinkId = sim.nextDrinkId;
+          const t = (elapsedSwap - EXIT_MS) / ENTER_MS;
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          const inv = 1 - easeOut;
+          const nextSpec = getRoyalBarDrink(sim.shownDrinkId);
+          const nextAnchor = drinkAnchors.get(sim.shownDrinkId);
+          drinkAnchors.forEach((anchor, id) => {
+            anchor.visible = id === sim.shownDrinkId;
+          });
+          if (nextAnchor) {
+            nextAnchor.position.set(
+              nextSpec.counterOffsetX + inv * 1.75,
+              0.002 + inv * 0.16,
+              nextSpec.counterOffsetZ + inv * 0.12
+            );
+            nextAnchor.rotation.set(0, nextSpec.rotationY + inv * 0.12, inv * 0.05);
+          }
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58 * easeOut;
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3 * easeOut;
+          if (!sim.clinkPlayed && t >= 0.84) {
+            sim.clinkPlayed = true;
+            audioRef.current?.playIceClink(1);
+          }
+        } else {
+          sim.shownDrinkId = sim.nextDrinkId;
+          sim.swapPhase = 'idle';
+          if (!sim.clinkPlayed) {
+            sim.clinkPlayed = true;
+            audioRef.current?.playIceClink(1);
+          }
+          drinkAnchors.forEach((anchor, id) => {
+            const active = id === sim.shownDrinkId;
+            anchor.visible = active;
+            if (active) {
+              const spec = getRoyalBarDrink(id);
+              anchor.position.set(spec.counterOffsetX, 0.002, spec.counterOffsetZ);
+              anchor.rotation.set(0, spec.rotationY, 0);
+            }
+          });
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58;
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3;
+        }
+      } else {
+        // Ensure strictly one cocktail rests cleanly at the serving spot
+        drinkAnchors.forEach((anchor, id) => {
+          const active = id === sim.shownDrinkId;
+          anchor.visible = active;
+          if (active) {
+            const spec = getRoyalBarDrink(id);
+            anchor.position.set(spec.counterOffsetX, 0.002, spec.counterOffsetZ);
+            anchor.rotation.set(0, spec.rotationY, 0);
+          }
+        });
       }
 
-      drinkSurfaceGroup.position.y = surfY + 0.004;
-      drinkSurfaceGroup.scale.set(rScale, Math.max(0.6, 0.72 + 0.28 * lvl), rScale);
-      drinkSurfaceGroup.rotation.y = sim.stirPhase * 0.32;
-
-      const causticPulse =
-        (0.94 + Math.sin(elapsed * 2.4 + sim.stirPhase) * 0.06) * (0.45 + 0.55 * lvl);
-      causticPlane.scale.set(causticPulse, causticPulse, 1);
-
-      submergedIceGroup.children.forEach((chunk) => {
-        const { baseAngle, radialFrac, depthOffset } = chunk.userData as {
-          baseAngle: number;
-          radialFrac: number;
-          depthOffset: number;
-        };
-        const a = baseAngle + sim.stirPhase * 0.6;
-        const targetY = Math.max(spec.cavityBottomY + 0.14, surfY - depthOffset);
-        const r = spec.radiusAtY(targetY) * radialFrac * 0.68;
-        chunk.position.set(Math.cos(a) * r, targetY, Math.sin(a) * r);
-        chunk.visible = surfY - spec.cavityBottomY > 0.28;
-      });
-
-      if (strawPivot) {
-        strawPivot.rotation.y = Math.sin(sim.stirPhase * 2.0) * sim.stirEnergy * 0.14;
+      // Gentle caustic shimmer under the active served cocktail glass
+      const activeCaustic = drinkCaustics.get(sim.shownDrinkId);
+      if (activeCaustic) {
+        const pulse = 0.94 + Math.sin(elapsed * 2.2) * 0.06;
+        activeCaustic.scale.set(pulse, pulse, 1);
       }
 
-      if (umbrellaPivot && umbrellaSpinner) {
-        sim.umbrellaAngle += sim.umbrellaSpinVel * dt;
-        sim.umbrellaSpinVel = THREE.MathUtils.damp(sim.umbrellaSpinVel, 0, 2.4, dt);
-        sim.umbrellaTilt = THREE.MathUtils.damp(sim.umbrellaTilt, 0, 5.0, dt);
-        umbrellaSpinner.rotation.y = sim.umbrellaAngle;
-        umbrellaPivot.rotation.z = -0.36 + Math.sin(elapsed * 12) * sim.umbrellaTilt;
-      }
-
-      // Dynamic Angular Faceted PS1/PS2 Ocean Wave Swells
+      // Dynamic angular faceted PS2 ocean waves
       for (let i = 0; i < oceanPos.count; i++) {
         const vx = oceanPos.getX(i);
         const vz = oceanPos.getZ(i);
@@ -1735,8 +1246,8 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       textures.ocean.offset.x = (elapsed * 0.038) % 1;
       textures.ocean.offset.y = (elapsed * 0.062) % 1;
 
-      // Twinkling Ocean Sun / Moon Reflection Glints Riding the Wave Surface
-      const glintStrength = sim.beachTime === 'noon' ? 0.92 : sim.beachTime === 'sunset' ? 1.8 : 1.5;
+      const glintStrength =
+        sim.beachTime === 'noon' ? 0.92 : sim.beachTime === 'sunset' ? 1.8 : 1.5;
       for (let i = 0; i < glintCount; i++) {
         glintTint.setHex(
           sim.beachTime === 'sunset'
@@ -1791,16 +1302,17 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
       const flickA = Math.sin(elapsed * 11) * 0.16 + Math.cos(elapsed * 17) * 0.08;
       const flickB = Math.cos(elapsed * 10) * 0.16 + Math.sin(elapsed * 18) * 0.08;
-      const baseTorchI = sim.beachTime === 'torch' ? 3.3 : sim.beachTime === 'sunset' ? 1.5 : 0.65;
+      const baseTorchI = sim.beachTime === 'torch' ? 3.0 : sim.beachTime === 'sunset' ? 1.25 : 0.04;
       leftTorchLight.intensity = baseTorchI + flickA * baseTorchI * 0.35;
       rightTorchLight.intensity = baseTorchI + flickB * baseTorchI * 0.35;
       const beachFireBase = sim.beachTime === 'torch' ? 2.15 : sim.beachTime === 'sunset' ? 0.95 : 0.28;
       beachFireLight.intensity = beachFireBase * (0.92 + flickA * 0.18);
-      const fireGlowBaseOpacity = sim.beachTime === 'torch' ? 0.82 : sim.beachTime === 'sunset' ? 0.58 : 0.24;
+      const fireGlowBaseOpacity =
+        sim.beachTime === 'torch' ? 0.82 : sim.beachTime === 'sunset' ? 0.58 : 0.24;
       beachFireGlowMat.opacity = fireGlowBaseOpacity + Math.max(0, flickA) * 0.14;
       beachFireGlow.scale.set(0.82 + flickB * 0.12, 1.02 + flickA * 0.18, 1);
 
-      renderPs1Pass();
+      renderPs2Pass();
 
       if (IS_SOFTWARE_GL) {
         afterDraw(tick);
@@ -1809,7 +1321,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       }
     };
 
-    renderPs1Pass();
+    renderPs2Pass();
     if (IS_SOFTWARE_GL) {
       afterDraw(tick);
     } else {
@@ -1824,8 +1336,6 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         window.cancelAnimationFrame(frameId);
       }
       resizeObs.disconnect();
-      renderer.domElement.removeEventListener('click', onPointerClick);
-      clearDrinkMeshes();
       loadedModelRoots.forEach(disposeLoadedModel);
       [leftTorch.root, rightTorch.root].forEach((torchRoot) =>
         torchRoot.traverse((object) => {
@@ -1840,12 +1350,11 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       );
       fireGlowTexture.dispose();
       beachFireGlowMat.dispose();
-      Object.values(counterLightMaps).forEach((t) => t.dispose());
-      Object.values(propLightMaps).forEach((t) => t.dispose());
       Object.values(studioEnvMaps).forEach((t) => t.dispose());
       causticTex.dispose();
+      softShadowTex.dispose();
       sceneHandlesRef.current = null;
-      ps1Target.dispose();
+      ps2Target.dispose();
       postMat.dispose();
       postQuad.geometry.dispose();
       glintGeometry.dispose();
@@ -1855,44 +1364,6 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     };
   }, []);
 
-  const handleSelectCocktail = (id: string) => {
-    const preset = TROPICAL_COCKTAILS.find((c) => c.id === id);
-    if (!preset) return;
-    setSelectedPresetId(preset.id);
-    setLiquidLevel(0.88);
-    simRef.current.stirEnergy = 0.65;
-    audioRef.current?.playPour();
-    audioRef.current?.playIceClink(2);
-    setStatusMessage(preset.nameZh);
-  };
-
-  const handleSip = () => {
-    if (liquidLevel <= 0.05) {
-      audioRef.current?.playSip(true);
-      setStatusMessage('已空杯');
-      return;
-    }
-    const next = sipLiquidLevel(liquidLevel, 0.2);
-    setLiquidLevel(next);
-    simRef.current.stirEnergy = 0.4;
-    audioRef.current?.playSip(next <= 0.1);
-    setStatusMessage(next <= 0.1 ? '已空杯' : activePreset.nameZh);
-  };
-
-  const handleRefill = () => {
-    setLiquidLevel(0.9);
-    simRef.current.stirEnergy = 0.85;
-    audioRef.current?.playPour();
-    audioRef.current?.playIceClink(2);
-    setStatusMessage(activePreset.nameZh);
-  };
-
-  const handleFlickUmbrella = () => {
-    simRef.current.umbrellaSpinVel = 14.0;
-    simRef.current.umbrellaTilt = 0.22;
-    audioRef.current?.playUmbrellaFlick();
-  };
-
   const moodLabel = beachTime === 'noon' ? '正午' : beachTime === 'sunset' ? '落日' : '夜火把';
 
   return (
@@ -1900,43 +1371,37 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       className="flex flex-col w-full h-full bg-[#D4D0C8] select-none relative text-[11px]"
       onClick={() => openMenu && setOpenMenu(null)}
     >
-      {/* Classic Win2K Menu Bar */}
+      {/* Classic Win2K Menu Bar (no drink-switching or sip controls inside main window) */}
       <div className="h-[20px] flex items-center px-1 border-b border-[#808080] bg-[#D4D0C8] gap-0.5 shrink-0 z-20">
         <div className="relative">
           <button
             type="button"
             className={`px-2 py-0.5 ${
-              openMenu === 'drink' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
+              openMenu === 'menu' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
             }`}
             onClick={(e) => {
               e.stopPropagation();
-              setOpenMenu(openMenu === 'drink' ? null : 'drink');
+              setOpenMenu(openMenu === 'menu' ? null : 'menu');
             }}
           >
-            酒单(<u>D</u>)
+            酒单(<u>M</u>)
           </button>
-          {openMenu === 'drink' && (
-            <div className="absolute left-0 top-full w-[176px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
-              {TROPICAL_COCKTAILS.map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
-                  onClick={() => {
-                    handleSelectCocktail(c.id);
-                    setOpenMenu(null);
-                  }}
-                >
-                  <span className="w-3 inline-flex items-center justify-center">
-                    {selectedPresetId === c.id && <PixelRadioDot />}
-                  </span>
-                  <span>{c.nameZh}</span>
-                </button>
-              ))}
+          {openMenu === 'menu' && (
+            <div className="absolute left-0 top-full w-[188px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
+              <button
+                type="button"
+                className="w-full text-left px-3 py-1 hover:bg-[#0A246A] hover:text-white"
+                onClick={() => {
+                  onOpenMenu?.();
+                  setOpenMenu(null);
+                }}
+              >
+                打开 Exotic Drinks 酒单(O)
+              </button>
               <div className="my-0.5 border-t border-[#808080] border-b border-white" />
               <button
                 type="button"
-                className="w-full text-left px-5 py-1 hover:bg-[#0A246A] hover:text-white"
+                className="w-full text-left px-3 py-1 hover:bg-[#0A246A] hover:text-white"
                 onClick={onClose}
               >
                 退出(X)
@@ -1949,7 +1414,9 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
           <button
             type="button"
             className={`px-2 py-0.5 ${
-              openMenu === 'scene' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
+              openMenu === 'scene'
+                ? 'bg-[#0A246A] text-white'
+                : 'hover:bg-[#0A246A] hover:text-white'
             }`}
             onClick={(e) => {
               e.stopPropagation();
@@ -1959,7 +1426,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
             场景(<u>V</u>)
           </button>
           {openMenu === 'scene' && (
-            <div className="absolute left-0 top-full w-[176px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
+            <div className="absolute left-0 top-full w-[172px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
               {(['noon', 'sunset', 'torch'] as BeachTimeId[]).map((m) => (
                 <button
                   key={m}
@@ -1973,9 +1440,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
                   <span className="w-3 inline-flex items-center justify-center">
                     {beachTime === m && <PixelRadioDot />}
                   </span>
-                  <span>
-                    {m === 'noon' ? '正午' : m === 'sunset' ? '落日' : '夜火把'}
-                  </span>
+                  <span>{m === 'noon' ? '正午' : m === 'sunset' ? '落日' : '夜火把'}</span>
                 </button>
               ))}
               <div className="my-0.5 border-t border-[#808080] border-b border-white" />
@@ -2000,7 +1465,9 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
           <button
             type="button"
             className={`px-2 py-0.5 ${
-              openMenu === 'help' ? 'bg-[#0A246A] text-white' : 'hover:bg-[#0A246A] hover:text-white'
+              openMenu === 'help'
+                ? 'bg-[#0A246A] text-white'
+                : 'hover:bg-[#0A246A] hover:text-white'
             }`}
             onClick={(e) => {
               e.stopPropagation();
@@ -2026,86 +1493,24 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
         </div>
       </div>
 
-      {/* Main 1999 CG / PS2 Telephoto 3D Viewport */}
+      {/* Main PS2 3D Bar Counter Viewport */}
       <div className="flex-1 min-h-0 p-1 flex flex-col">
         <div
           ref={canvasMountRef}
           data-testid="royal-hawaii-canvas"
-          className="flex-1 min-h-[210px] win2k-sunken bg-[#10263A] relative overflow-hidden cursor-pointer"
+          className="flex-1 min-h-[220px] win2k-sunken bg-[#10263A] relative overflow-hidden"
         />
       </div>
 
-      {/* Streamlined Single-Row Bar Control Strip */}
-      <div className="px-1 pb-1 pt-0.5 bg-[#D4D0C8] shrink-0">
-        <div className="flex items-center gap-0.5 flex-nowrap overflow-x-auto">
-          {TROPICAL_COCKTAILS.map((c) => {
-            const active = selectedPresetId === c.id;
-            return (
-              <button
-                key={c.id}
-                type="button"
-                className={`px-1.5 py-0.5 whitespace-nowrap ${
-                  active ? 'win2k-sunken bg-[#EAE6DE] font-bold' : 'win2k-raised bg-[#D4D0C8]'
-                }`}
-                onClick={() => handleSelectCocktail(c.id)}
-              >
-                {c.nameZh}
-              </button>
-            );
-          })}
-
-          <div className="w-[1px] h-[16px] bg-[#808080] border-r border-white mx-0.5 shrink-0" />
-
-          {(['noon', 'sunset', 'torch'] as BeachTimeId[]).map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`px-1.5 py-0.5 whitespace-nowrap ${
-                beachTime === m ? 'win2k-sunken bg-[#EAE6DE] font-bold' : 'win2k-raised bg-[#D4D0C8]'
-              }`}
-              onClick={() => setBeachTime(m)}
-            >
-              {m === 'noon' ? '正午' : m === 'sunset' ? '落日' : '夜火把'}
-            </button>
-          ))}
-
-          <div className="w-[1px] h-[16px] bg-[#808080] border-r border-white mx-0.5 shrink-0" />
-
-          <button
-            type="button"
-            className="win2k-raised bg-[#D4D0C8] px-1.5 py-0.5 whitespace-nowrap active:win2k-sunken"
-            onClick={handleFlickUmbrella}
-          >
-            拨纸伞
-          </button>
-
-          <button
-            type="button"
-            className="win2k-raised bg-[#D4D0C8] px-1.5 py-0.5 whitespace-nowrap active:win2k-sunken"
-            onClick={handleSip}
-          >
-            啜饮
-          </button>
-
-          <button
-            type="button"
-            className="win2k-raised bg-[#D4D0C8] px-1.5 py-0.5 whitespace-nowrap active:win2k-sunken"
-            onClick={handleRefill}
-          >
-            续酒
-          </button>
-        </div>
-      </div>
-
-      {/* Classic Win2K Sunken Status Bar */}
+      {/* Minimal Classic Win2K Sunken Status Bar */}
       <div className="h-[20px] flex items-center gap-1 px-1 pb-0.5 bg-[#D4D0C8] shrink-0">
         <div className="win2k-sunken px-1.5 h-[17px] flex items-center flex-1 truncate">
-          {statusMessage}
+          {activeDrink.menuTitle} · {activeDrink.nameZh}
         </div>
-        <div className="win2k-sunken px-1.5 h-[17px] flex items-center w-[88px] shrink-0 truncate">
-          液位 {Math.round(liquidLevel * 100)}%
+        <div className="win2k-sunken px-1.5 h-[17px] flex items-center w-[56px] shrink-0 justify-center">
+          ${activeDrink.price}
         </div>
-        <div className="win2k-sunken px-1.5 h-[17px] flex items-center w-[72px] shrink-0 truncate">
+        <div className="win2k-sunken px-1.5 h-[17px] flex items-center w-[68px] shrink-0 truncate">
           {moodLabel}
         </div>
       </div>
@@ -2116,7 +1521,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
           onClick={() => setShowAbout(false)}
         >
           <div
-            className="win2k-window bg-[#D4D0C8] w-[260px] p-1"
+            className="win2k-window bg-[#D4D0C8] w-[268px] p-1"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="win2k-titlebar-active h-[20px] px-1.5 flex items-center justify-between text-white font-bold">
@@ -2132,8 +1537,8 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
             <div className="p-3 flex gap-3 items-center">
               <Win2kIcon kind="royal-hawaii" size={32} />
               <div className="space-y-1">
-                <div className="font-bold">Royal Hawaii</div>
-                <div className="text-[#404040]">版本 1.0</div>
+                <div className="font-bold">Royal Hawaii Bar</div>
+                <div className="text-[#404040]">PS2 Edition · 版本 2.0</div>
               </div>
             </div>
             <div className="px-3 pb-2.5 flex justify-end">
