@@ -468,15 +468,6 @@ export default function App() {
     return () => window.clearInterval(t);
   }, [powerState]);
 
-  useEffect(() => {
-    if (!activeFruitPopup) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setActiveFruitPopup(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [activeFruitPopup]);
-
   const focusWindow = useCallback((id: string) => {
     zCounterRef.current += 1;
     const nextZ = zCounterRef.current;
@@ -1880,21 +1871,17 @@ export default function App() {
             );
           })}
 
-        {/* Pure Image-Only Popup for Pineapple / Coconut (portaled above desktop waterfall) */}
+        {/* Pure Image-Only Popup for Pineapple / Coconut (non-modal, no dim backdrop, no auto-close) */}
         {activeFruitPopup &&
           typeof document !== 'undefined' &&
           createPortal(
             <div
               data-testid={`cascade-fruit-popup-${activeFruitPopup}`}
-              className="fixed inset-0 flex items-center justify-center bg-black/35"
+              className="fixed inset-0 flex items-center justify-center pointer-events-none"
               style={{ zIndex: 10050 }}
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveFruitPopup(null);
-              }}
             >
               <div
-                className="w2k-window-frame p-[2px] bg-[var(--w2k-face)] shadow-lg"
+                className="w2k-window-frame p-[2px] bg-[var(--w2k-face)] shadow-lg pointer-events-auto"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="w2k-titlebar flex items-center justify-end px-1 py-[2px]">
