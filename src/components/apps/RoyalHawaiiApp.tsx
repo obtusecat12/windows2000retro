@@ -401,19 +401,17 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
   const simRef = useRef({
     beachTime: 'noon' as BeachTimeId,
-    camXCurr: activeDrink.counterOffsetX * 0.84,
-    camXTarget: activeDrink.counterOffsetX * 0.84,
-    lookXCurr: activeDrink.counterOffsetX,
-    lookXTarget: activeDrink.counterOffsetX,
-    lookZCurr: activeDrink.counterOffsetZ,
-    lookZTarget: activeDrink.counterOffsetZ,
-    panPulse: 0,
+    shownDrinkId: selectedDrinkId,
+    nextDrinkId: selectedDrinkId,
+    swapPhase: 'idle' as 'idle' | 'exit' | 'enter',
+    swapStartMs: 0,
+    clinkPlayed: true,
   });
   simRef.current.beachTime = beachTime;
 
   const sceneHandlesRef = useRef<{
     updateBeachLighting: (mood: BeachTimeId) => void;
-    focusDrink: (drinkId: RoyalBarDrinkId) => void;
+    serveDrink: (drinkId: RoyalBarDrinkId) => void;
   } | null>(null);
 
   useEffect(() => {
@@ -440,9 +438,8 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
   }, [beachTime]);
 
   useEffect(() => {
-    sceneHandlesRef.current?.focusDrink(selectedDrinkId);
     if (didMountDrinkRef.current) {
-      audioRef.current?.playIceClink(1);
+      sceneHandlesRef.current?.serveDrink(selectedDrinkId);
     } else {
       didMountDrinkRef.current = true;
     }
@@ -457,23 +454,26 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     const animatedModelPalms: THREE.Group[] = [];
     const envAwareGlassMaterials: THREE.MeshStandardMaterial[] = [];
     const drinkAnchors = new Map<RoyalBarDrinkId, THREE.Group>();
+    const drinkShadows = new Map<RoyalBarDrinkId, THREE.MeshBasicMaterial>();
     const drinkCaustics = new Map<RoyalBarDrinkId, THREE.Mesh>();
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x4eb8f0);
+    scene.background = new THREE.Color(0x52bcf0);
     scene.fog = new THREE.Fog(0x9be2fa, 18, 46);
 
     const width = Math.max(240, container.clientWidth || 640);
     const height = Math.max(180, container.clientHeight || 420);
 
-    // Slightly elevated top-down PS2 camera framing each cocktail, translucent glass foot,
-    // AND the full carved front mahogany sunflower/vine frieze across the lower bar facade
+    // Fixed slightly top-down PS2 bar perspective — table stays stationary while drinks swap on the right side
     const camera = new THREE.PerspectiveCamera(25.5, width / height, 0.1, 88);
-    const baseCamY = 1.34;
-    const baseCamZ = 4.55;
-    const baseLookY = 0.04;
-    camera.position.set(simRef.current.camXCurr, baseCamY, baseCamZ);
-    camera.lookAt(simRef.current.lookXCurr, baseLookY, simRef.current.lookZCurr);
+    const fixedCamX = 0.04;
+    const fixedCamY = 1.38;
+    const fixedCamZ = 4.66;
+    const fixedLookX = 0.04;
+    const fixedLookY = 0.02;
+    const fixedLookZ = 0.68;
+    camera.position.set(fixedCamX, fixedCamY, fixedCamZ);
+    camera.lookAt(fixedLookX, fixedLookY, fixedLookZ);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: false,
@@ -714,7 +714,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       () => undefined
     );
 
-    // Place all 3 new PS2 cocktails flush on the carved mahogany countertop (Y = 0)
+    // Preload all 3 PS2 cocktails; ONLY the active served cocktail is visible on the counter at a time
     const counterGroup = new THREE.Group();
     barStage.add(counterGroup);
 
@@ -722,37 +722,37 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       const anchor = new THREE.Group();
       anchor.position.set(drink.counterOffsetX, 0.002, drink.counterOffsetZ);
       anchor.rotation.y = drink.rotationY;
+      anchor.visible = drink.id === simRef.current.shownDrinkId;
       counterGroup.add(anchor);
       loadedModelRoots.push(anchor);
       drinkAnchors.set(drink.id, anchor);
 
-      // Subtle grounded contact shadow beneath each glass foot
-      const shadowDisk = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.62, 0.62),
-        new THREE.MeshBasicMaterial({
-          map: softShadowTex,
-          transparent: true,
-          opacity: 0.62,
-          depthWrite: false,
-        })
-      );
+      // Subtle grounded contact shadow beneath glass foot (fades softly as glass is lifted/served)
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: softShadowTex,
+        transparent: true,
+        opacity: 0.58,
+        depthWrite: false,
+      });
+      const shadowDisk = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), shadowMat);
       shadowDisk.rotation.x = -Math.PI / 2;
       shadowDisk.position.y = 0.003;
       shadowDisk.renderOrder = 1;
       anchor.add(shadowDisk);
+      drinkShadows.set(drink.id, shadowMat);
 
-      // Subtle refracted tropical glass caustic pool beside the glass stem
+      // Subtle refracted tropical glass caustic pool beside glass stem
       const causticMat = new THREE.MeshBasicMaterial({
         map: causticTex,
         color: drink.causticHex,
         transparent: true,
-        opacity: 0.34,
+        opacity: 0.3,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const causticMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.66), causticMat);
+      const causticMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.54), causticMat);
       causticMesh.rotation.x = -Math.PI / 2;
-      causticMesh.position.set(-0.14, 0.005, -0.06);
+      causticMesh.position.set(-0.11, 0.005, -0.05);
       causticMesh.renderOrder = 2;
       anchor.add(causticMesh);
       drinkCaustics.set(drink.id, causticMesh);
@@ -965,12 +965,19 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
     scene.add(vistaGroup);
 
-    const focusDrink = (drinkId: RoyalBarDrinkId) => {
-      const spec = getRoyalBarDrink(drinkId);
-      simRef.current.camXTarget = spec.counterOffsetX * 1.06;
-      simRef.current.lookXTarget = spec.counterOffsetX;
-      simRef.current.lookZTarget = spec.counterOffsetZ;
-      simRef.current.panPulse = 1.0;
+    const serveDrink = (drinkId: RoyalBarDrinkId) => {
+      const sim = simRef.current;
+      if (drinkId === sim.shownDrinkId && sim.swapPhase === 'idle') return;
+      sim.nextDrinkId = drinkId;
+      if (sim.swapPhase === 'idle') {
+        sim.swapPhase = 'exit';
+        sim.swapStartMs = performance.now();
+        sim.clinkPlayed = false;
+      } else if (sim.swapPhase === 'enter' && drinkId !== sim.shownDrinkId) {
+        sim.swapPhase = 'exit';
+        sim.swapStartMs = performance.now();
+        sim.clinkPlayed = false;
+      }
     };
 
     const updateBeachLighting = (mood: BeachTimeId) => {
@@ -1061,7 +1068,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
 
     sceneHandlesRef.current = {
       updateBeachLighting,
-      focusDrink,
+      serveDrink,
     };
 
     updateBeachLighting(simRef.current.beachTime);
@@ -1124,37 +1131,106 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       const nowMs = performance.now();
       const rawDt = Math.max(0.001, (nowMs - prevMs) / 1000);
       const dt = Math.min(0.08, rawDt);
-      const panDt = Math.min(0.25, rawDt);
       const elapsed = (nowMs - startMs) / 1000;
       prevMs = nowMs;
 
       const sim = simRef.current;
 
-      // PS2-style smooth lateral rail pan between cocktails on the carved bar counter
-      sim.camXCurr = THREE.MathUtils.damp(sim.camXCurr, sim.camXTarget, 7.2, panDt);
-      sim.lookXCurr = THREE.MathUtils.damp(sim.lookXCurr, sim.lookXTarget, 7.8, panDt);
-      sim.lookZCurr = THREE.MathUtils.damp(sim.lookZCurr, sim.lookZTarget, 7.8, panDt);
-      sim.panPulse = THREE.MathUtils.damp(sim.panPulse, 0, 4.2, panDt);
+      // Stationary slightly top-down camera — bar counter remains completely still!
+      camera.position.set(fixedCamX, fixedCamY, fixedCamZ);
+      camera.lookAt(fixedLookX, fixedLookY, fixedLookZ);
 
-      const panDelta = sim.camXTarget - sim.camXCurr;
-      const idleSwayX = Math.sin(elapsed * 0.55) * 0.032;
-      const idleSwayY = Math.cos(elapsed * 0.42) * 0.018;
-      // Subtle PS2 dolly arc pull-back while sliding horizontally across the counter
-      const panArcZ = Math.min(0.24, Math.abs(panDelta) * 0.28);
+      // Single-cocktail bartender clear-and-serve swap animation (continuous wall-clock timeline)
+      const EXIT_MS = 260;
+      const ENTER_MS = 340;
+      if (sim.swapPhase !== 'idle') {
+        const elapsedSwap = Math.max(0, nowMs - sim.swapStartMs);
+        if (elapsedSwap < EXIT_MS) {
+          const t = elapsedSwap / EXIT_MS;
+          const easeIn = t * t * (2.2 - 1.2 * t);
+          const curSpec = getRoyalBarDrink(sim.shownDrinkId);
+          const curAnchor = drinkAnchors.get(sim.shownDrinkId);
+          drinkAnchors.forEach((anchor, id) => {
+            anchor.visible = id === sim.shownDrinkId;
+          });
+          if (curAnchor) {
+            curAnchor.position.set(
+              curSpec.counterOffsetX + easeIn * 1.85,
+              0.002 + easeIn * 0.16,
+              curSpec.counterOffsetZ + easeIn * 0.14
+            );
+            curAnchor.rotation.set(0, curSpec.rotationY - easeIn * 0.14, -easeIn * 0.06);
+          }
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58 * (1 - easeIn);
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3 * (1 - easeIn);
+        } else if (elapsedSwap < EXIT_MS + ENTER_MS) {
+          sim.shownDrinkId = sim.nextDrinkId;
+          const t = (elapsedSwap - EXIT_MS) / ENTER_MS;
+          const easeOut = 1 - Math.pow(1 - t, 3);
+          const inv = 1 - easeOut;
+          const nextSpec = getRoyalBarDrink(sim.shownDrinkId);
+          const nextAnchor = drinkAnchors.get(sim.shownDrinkId);
+          drinkAnchors.forEach((anchor, id) => {
+            anchor.visible = id === sim.shownDrinkId;
+          });
+          if (nextAnchor) {
+            nextAnchor.position.set(
+              nextSpec.counterOffsetX + inv * 1.75,
+              0.002 + inv * 0.16,
+              nextSpec.counterOffsetZ + inv * 0.12
+            );
+            nextAnchor.rotation.set(0, nextSpec.rotationY + inv * 0.12, inv * 0.05);
+          }
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58 * easeOut;
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3 * easeOut;
+          if (!sim.clinkPlayed && t >= 0.84) {
+            sim.clinkPlayed = true;
+            audioRef.current?.playIceClink(1);
+          }
+        } else {
+          sim.shownDrinkId = sim.nextDrinkId;
+          sim.swapPhase = 'idle';
+          if (!sim.clinkPlayed) {
+            sim.clinkPlayed = true;
+            audioRef.current?.playIceClink(1);
+          }
+          drinkAnchors.forEach((anchor, id) => {
+            const active = id === sim.shownDrinkId;
+            anchor.visible = active;
+            if (active) {
+              const spec = getRoyalBarDrink(id);
+              anchor.position.set(spec.counterOffsetX, 0.002, spec.counterOffsetZ);
+              anchor.rotation.set(0, spec.rotationY, 0);
+            }
+          });
+          const sh = drinkShadows.get(sim.shownDrinkId);
+          if (sh) sh.opacity = 0.58;
+          const ca = drinkCaustics.get(sim.shownDrinkId);
+          if (ca) (ca.material as THREE.MeshBasicMaterial).opacity = 0.3;
+        }
+      } else {
+        // Ensure strictly one cocktail rests cleanly at the serving spot
+        drinkAnchors.forEach((anchor, id) => {
+          const active = id === sim.shownDrinkId;
+          anchor.visible = active;
+          if (active) {
+            const spec = getRoyalBarDrink(id);
+            anchor.position.set(spec.counterOffsetX, 0.002, spec.counterOffsetZ);
+            anchor.rotation.set(0, spec.rotationY, 0);
+          }
+        });
+      }
 
-      camera.position.set(
-        sim.camXCurr + idleSwayX,
-        baseCamY + idleSwayY + panArcZ * 0.16,
-        baseCamZ + panArcZ
-      );
-      camera.lookAt(sim.lookXCurr, baseLookY, sim.lookZCurr);
-
-      // Gentle caustic shimmer under each cocktail glass
-      drinkCaustics.forEach((mesh, id) => {
-        const phase = id === 'vicious-virgin' ? 0 : id === 'rain-killer' ? 2.1 : 4.2;
-        const pulse = 0.94 + Math.sin(elapsed * 2.2 + phase) * 0.06;
-        mesh.scale.set(pulse, pulse, 1);
-      });
+      // Gentle caustic shimmer under the active served cocktail glass
+      const activeCaustic = drinkCaustics.get(sim.shownDrinkId);
+      if (activeCaustic) {
+        const pulse = 0.94 + Math.sin(elapsed * 2.2) * 0.06;
+        activeCaustic.scale.set(pulse, pulse, 1);
+      }
 
       // Dynamic angular faceted PS2 ocean waves
       for (let i = 0; i < oceanPos.count; i++) {
