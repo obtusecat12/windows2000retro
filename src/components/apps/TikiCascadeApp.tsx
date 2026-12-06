@@ -1,41 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import layer0SkyUrl from '../../assets/images/tiki_cascade/tc_layer0_sky.png';
-import layer1FarPalmsUrl from '../../assets/images/tiki_cascade/tc_layer1_far_palms.png';
-import layer2Pool1Url from '../../assets/images/tiki_cascade/tc_layer2_pool1.png';
-import layer3Pool2HeroUrl from '../../assets/images/tiki_cascade/tc_layer3_pool2_hero.png';
-import layer4Pool3Url from '../../assets/images/tiki_cascade/tc_layer4_pool3.png';
 import layer5Pool4FrontUrl from '../../assets/images/tiki_cascade/tc_layer5_pool4_front.png';
 import layerLayoutJson from '../../assets/images/tiki_cascade/layerLayout.json';
-import mask2Url from '../../assets/images/tiki_cascade/tc_mask2.png';
-import mask3Url from '../../assets/images/tiki_cascade/tc_mask3.png';
-import mask4Url from '../../assets/images/tiki_cascade/tc_mask4.png';
 import mask5Url from '../../assets/images/tiki_cascade/tc_mask5.png';
-
-interface ShoreDef {
-  x0: number;
-  x1: number;
-  y: number;
-}
-
-interface LayerDef {
-  file: string;
-  width: number;
-  height: number;
-  parallax: number;
-  poolWater?: { y0: number; y1: number };
-  shores?: ShoreDef[];
-}
-
-interface SpoutDef {
-  id: string;
-  layerIndex: number;
-  x: number;
-  y: number;
-  splashY: number;
-  scale: number;
-  arcSpread: number;
-}
+import iconPineappleUrl from '../../assets/images/tiki_cascade/icon_pineapple.png';
+import iconCoconutUrl from '../../assets/images/tiki_cascade/icon_coconut.png';
+import {
+  createTikiCascadePixelCore,
+  TIKI_PC_HEIGHT,
+  TIKI_PC_WIDTH,
+  type TikiCascadePixelCoreController,
+  type TikiCascadeTimeMode,
+} from '../../core/tikiCascadePixelCore';
 
 interface SpillwayDef {
   x0: number;
@@ -45,20 +21,10 @@ interface SpillwayDef {
 
 interface LayoutData {
   virtualHeight: number;
-  layers: LayerDef[];
-  spouts: SpoutDef[];
   spillways: SpillwayDef[];
 }
 
 const LAYOUT = layerLayoutJson as LayoutData;
-const LAYER_URLS = [
-  layer0SkyUrl,
-  layer1FarPalmsUrl,
-  layer2Pool1Url,
-  layer3Pool2HeroUrl,
-  layer4Pool3Url,
-  layer5Pool4FrontUrl,
-];
 
 const BAYER4 = [
   [0, 8, 2, 10],
@@ -67,30 +33,10 @@ const BAYER4 = [
   [15, 7, 13, 5],
 ];
 
-const MASK_URLS: Record<number, string> = {
-  2: mask2Url,
-  3: mask3Url,
-  4: mask4Url,
-  5: mask5Url,
+const getRealTimeMode = (): TikiCascadeTimeMode => {
+  const hour = new Date().getHours();
+  return hour >= 6 && hour < 18 ? 'day' : 'night';
 };
-
-// Per-tier sunlit caustic web (水光网纹) parameters: farther tiers get smaller cells & softer light
-interface CausticTier {
-  cell: number; // Voronoi cell size in layer pixels (horizontal)
-  squash: number; // perspective foreshortening (cells look flatter lying on the water)
-  speed: number; // cell-point wobble speed
-  driftX: number; // slow horizontal drift (px/s)
-  softA: number; // alpha of soft web halo
-  hiA: number; // alpha of bright web core
-}
-const CAUSTIC_TIERS: Record<number, CausticTier> = {
-  2: { cell: 9, squash: 2.6, speed: 0.9, driftX: 2.2, softA: 70, hiA: 150 },
-  3: { cell: 12, squash: 2.4, speed: 1.0, driftX: -3.0, softA: 84, hiA: 175 },
-  4: { cell: 15, squash: 2.3, speed: 1.1, driftX: 3.6, softA: 92, hiA: 190 },
-  5: { cell: 19, squash: 2.1, speed: 1.2, driftX: -4.2, softA: 100, hiA: 205 },
-};
-const CAUSTIC_GRID_X = 64;
-const CAUSTIC_GRID_Y = 16;
 
 // ---------------------------------------------------------------------------
 // Seamless (periodic) value-noise / fBM tiles for the organic pixel waterfall.
@@ -173,12 +119,19 @@ const WF_FOAM = makeFbmTile(96, 192, [[8, 12, 1.0], [16, 24, 0.6], [32, 48, 0.35
 // Rising boiling mist / spray
 const WF_MIST = makeFbmTile(96, 64, [[6, 4, 1.0], [12, 8, 0.6], [24, 16, 0.35]], 7303);
 
-// Mint-turquoise pixel waterfall palette (matches restored lagoon palette)
+// Daytime mint-turquoise pixel waterfall palette
 const WF_DEEP: [number, number, number, number] = [30, 164, 176, 196];
 const WF_MID: [number, number, number, number] = [70, 208, 204, 222];
 const WF_LIGHT: [number, number, number, number] = [148, 238, 228, 234];
 const WF_FOAM_C: [number, number, number, number] = [212, 252, 244, 244];
 const WF_WHITE: [number, number, number, number] = [255, 255, 255, 252];
+
+// Twilight / night-afterglow moonlit-teal pixel waterfall palette
+const WF_N_DEEP: [number, number, number, number] = [16, 68, 90, 204];
+const WF_N_MID: [number, number, number, number] = [34, 114, 134, 222];
+const WF_N_LIGHT: [number, number, number, number] = [78, 172, 186, 232];
+const WF_N_FOAM: [number, number, number, number] = [150, 226, 230, 240];
+const WF_N_WHITE: [number, number, number, number] = [224, 248, 248, 248];
 
 interface PixelDrop {
   x: number;
@@ -215,8 +168,35 @@ interface TaskbarZone {
   kind: 'text-btn' | 'icon-btn';
 }
 
+export type CascadeFruitKind = 'pineapple' | 'coconut';
+
+export interface LandedCascadeFruit {
+  kind: CascadeFruitKind;
+  x: number;
+  y: number;
+}
+
+interface FloatingFruitSim {
+  kind: CascadeFruitKind;
+  stage: 'pool' | 'waterfall' | 'desktop' | 'done';
+  // Coordinates in Layer 5 (880x224) space while floating in the frontmost pool
+  poolX: number;
+  driftSpeed: number;
+  phase: number;
+  // Coordinates in Pass 2 desktop overlay pixel space (1 unit = OVERFLOW_PIXEL_SCALE CSS px)
+  ovX: number;
+  ovY: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vRot: number;
+  rollDir: -1 | 1;
+}
+
 interface TikiCascadeAppProps {
   windowZIndex?: number;
+  landedFruits?: Partial<Record<CascadeFruitKind, LandedCascadeFruit>>;
+  onFruitLanded?: (fruit: LandedCascadeFruit) => void;
   onClose?: () => void;
 }
 
@@ -238,11 +218,15 @@ const OVERFLOW_PIXEL_SCALE = 2;
 
 export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
   windowZIndex = 120,
+  landedFruits,
+  onFruitLanded,
   onClose,
 }) => {
   const viewportWrapRef = useRef<HTMLDivElement | null>(null);
   const sceneCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const frontRimCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pcCtrlRef = useRef<TikiCascadePixelCoreController | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
 
   const [activeMenu, setActiveMenu] = useState<'scene' | 'water' | 'parallax' | 'help' | null>(null);
@@ -253,10 +237,24 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
   const [desktopOverflow, setDesktopOverflow] = useState(true);
   const [flowStrength, setFlowStrength] = useState<FlowStrength>('rich');
   const [parallaxDepth, setParallaxDepth] = useState<ParallaxDepth>('standard');
-  const [imagesReady, setImagesReady] = useState(false);
+  const [timeMode, setTimeMode] = useState<TikiCascadeTimeMode>(() => getRealTimeMode());
 
-  const imgsRef = useRef<HTMLImageElement[]>([]);
-  const masksRef = useRef<Record<number, { w: number; h: number; data: Uint8Array }>>({});
+  const timeModeRef = useRef<TikiCascadeTimeMode>(timeMode);
+  const lastAutoModeRef = useRef<TikiCascadeTimeMode>(timeMode);
+  const onFruitLandedRef = useRef(onFruitLanded);
+  onFruitLandedRef.current = onFruitLanded;
+
+  const frontRimRef = useRef<{
+    w: number;
+    h: number;
+    day: HTMLCanvasElement;
+    night: HTMLCanvasElement;
+  } | null>(null);
+
+  const fruitSpritesRef = useRef<
+    Partial<Record<CascadeFruitKind, { day: HTMLCanvasElement; night: HTMLCanvasElement }>>
+  >({});
+
   const settingsRef = useRef({
     autoDrift: true,
     mouseParallax: true,
@@ -275,6 +273,45 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     };
   }, [autoDrift, mouseParallax, desktopOverflow, flowStrength, parallaxDepth]);
 
+  useEffect(() => {
+    timeModeRef.current = timeMode;
+    pcCtrlRef.current?.setMode(timeMode);
+  }, [timeMode]);
+
+  // Auto-switch Day / Night Afterglow on local clock boundary (06:00 / 18:00),
+  // plus one-key manual toggle via pressing 'N'.
+  useEffect(() => {
+    const syncClock = () => {
+      const autoNow = getRealTimeMode();
+      if (autoNow !== lastAutoModeRef.current) {
+        lastAutoModeRef.current = autoNow;
+        setTimeMode(autoNow);
+      }
+    };
+    const timer = window.setInterval(syncClock, 60_000);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'n' || e.key === 'N') {
+        setTimeMode((m) => (m === 'day' ? 'night' : 'day'));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   const simRef = useRef({
     scrollX: 0,
     scrollVel: 0,
@@ -284,7 +321,6 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     smoothMouseY: 0,
     isDraggingPan: false,
     dragLastClientX: 0,
-    spoutBoosts: {} as Record<string, number>,
     prevWinLeft: 0,
     prevWinTop: 0,
     hasPrevRect: false,
@@ -296,6 +332,36 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     wetCols: new Float32Array(0),
     puddleCols: new Float32Array(0),
     activeSpillways: [] as Array<{ x0: number; x1: number; cx: number; y: number }>,
+    fruits: [
+      {
+        kind: 'pineapple',
+        stage: landedFruits?.pineapple ? 'done' : 'pool',
+        poolX: 496,
+        driftSpeed: 18.0,
+        phase: 0.4,
+        ovX: 0,
+        ovY: 0,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+        vRot: 0,
+        rollDir: -1,
+      },
+      {
+        kind: 'coconut',
+        stage: landedFruits?.coconut ? 'done' : 'pool',
+        poolX: 434,
+        driftSpeed: 16.0,
+        phase: 2.3,
+        ovX: 0,
+        ovY: 0,
+        vx: 0,
+        vy: 0,
+        rot: 0,
+        vRot: 0,
+        rollDir: 1,
+      },
+    ] as FloatingFruitSim[],
   });
 
   useEffect(() => {
@@ -303,49 +369,130 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     setPortalTarget(document.body);
   }, []);
 
+  // Preload PixelCore-lit realistic Pineapple & Coconut sprites (Day + Night Afterglow variants)
   useEffect(() => {
     let cancelled = false;
-    const loaded: HTMLImageElement[] = [];
-    let count = 0;
-    const maskEntries = Object.entries(MASK_URLS);
-    const total = LAYER_URLS.length + maskEntries.length;
-    const done = () => {
-      count += 1;
-      if (count === total && !cancelled) {
-        imgsRef.current = loaded;
-        setImagesReady(true);
-      }
-    };
-    LAYER_URLS.forEach((url, idx) => {
+    const loadFruit = (kind: CascadeFruitKind, url: string) => {
       const img = new Image();
       img.decoding = 'async';
       img.onload = () => {
         if (cancelled) return;
-        loaded[idx] = img;
-        done();
-      };
-      img.src = url;
-    });
-    maskEntries.forEach(([key, url]) => {
-      const img = new Image();
-      img.onload = () => {
-        if (cancelled) return;
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = img.height;
-        const cctx = c.getContext('2d');
-        if (cctx) {
-          cctx.drawImage(img, 0, 0);
-          const src = cctx.getImageData(0, 0, img.width, img.height).data;
-          const data = new Uint8Array(img.width * img.height);
-          for (let i = 0; i < data.length; i++) data[i] = src[i * 4] > 127 ? 1 : 0;
-          masksRef.current[Number(key)] = { w: img.width, h: img.height, data };
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) return;
+        const dayCanvas = document.createElement('canvas');
+        dayCanvas.width = w;
+        dayCanvas.height = h;
+        const dctx = dayCanvas.getContext('2d');
+        if (!dctx) return;
+        dctx.drawImage(img, 0, 0);
+
+        const nightCanvas = document.createElement('canvas');
+        nightCanvas.width = w;
+        nightCanvas.height = h;
+        const nctx = nightCanvas.getContext('2d');
+        if (!nctx) return;
+        const src = dctx.getImageData(0, 0, w, h);
+        const dst = nctx.createImageData(w, h);
+        for (let i = 0; i < src.data.length; i += 4) {
+          const a = src.data[i + 3];
+          if (a < 16) continue;
+          const r = src.data[i];
+          const g = src.data[i + 1];
+          const b = src.data[i + 2];
+          dst.data[i] = Math.min(255, Math.round(r * 0.72 + 18));
+          dst.data[i + 1] = Math.min(255, Math.round(g * 0.66 + 12));
+          dst.data[i + 2] = Math.min(255, Math.round(b * 0.78 + 26));
+          dst.data[i + 3] = a;
         }
-        done();
+        nctx.putImageData(dst, 0, 0);
+        fruitSpritesRef.current[kind] = { day: dayCanvas, night: nightCanvas };
       };
-      img.onerror = () => done();
       img.src = url;
-    });
+    };
+    loadFruit('pineapple', iconPineappleUrl);
+    loadFruit('coconut', iconCoconutUrl);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load original bottom-most mossy rock rim (tc_layer5_pool4_front.png) and mask out
+  // its open water using tc_mask5.png so PixelCore's Tier-4 water & caustics shine through.
+  useEffect(() => {
+    let cancelled = false;
+    const rimImg = new Image();
+    const maskImg = new Image();
+    let loadedCount = 0;
+
+    const buildMaskedRim = () => {
+      loadedCount += 1;
+      if (loadedCount < 2 || cancelled) return;
+      const w = rimImg.naturalWidth || rimImg.width;
+      const h = rimImg.naturalHeight || rimImg.height;
+      if (!w || !h) return;
+
+      const dayCanvas = document.createElement('canvas');
+      dayCanvas.width = w;
+      dayCanvas.height = h;
+      const dctx = dayCanvas.getContext('2d');
+      if (!dctx) return;
+      dctx.drawImage(rimImg, 0, 0);
+      const dayImgData = dctx.getImageData(0, 0, w, h);
+      const dpx = dayImgData.data;
+
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = w;
+      maskCanvas.height = h;
+      const mctx = maskCanvas.getContext('2d');
+      let mpx: Uint8ClampedArray | null = null;
+      if (mctx && maskImg.naturalWidth > 0) {
+        mctx.drawImage(maskImg, 0, 0, w, h);
+        mpx = mctx.getImageData(0, 0, w, h).data;
+      }
+
+      const nightCanvas = document.createElement('canvas');
+      nightCanvas.width = w;
+      nightCanvas.height = h;
+      const nctx = nightCanvas.getContext('2d');
+      if (!nctx) return;
+      const nightImgData = nctx.createImageData(w, h);
+      const npx = nightImgData.data;
+
+      for (let i = 0; i < dpx.length; i += 4) {
+        const y = Math.floor((i >> 2) / w);
+        const isOpenWater = mpx ? mpx[i] > 127 : false;
+        if (y < 204 || isOpenWater || dpx[i + 3] < 20) {
+          dpx[i + 3] = 0;
+          npx[i + 3] = 0;
+          continue;
+        }
+        const r = dpx[i];
+        const g = dpx[i + 1];
+        const b = dpx[i + 2];
+        const a = dpx[i + 3];
+        // Twilight / night-afterglow color grade for the mossy volcanic rock rim
+        const lum = (r * 0.3 + g * 0.59 + b * 0.11) / 255;
+        const warmTouch = Math.max(0, lum - 0.45) * 18;
+        npx[i] = Math.min(255, Math.round(r * 0.40 + 10 + warmTouch));
+        npx[i + 1] = Math.min(255, Math.round(g * 0.42 + 12 + warmTouch * 0.55));
+        npx[i + 2] = Math.min(255, Math.round(b * 0.58 + 24));
+        npx[i + 3] = a;
+      }
+
+      dctx.putImageData(dayImgData, 0, 0);
+      nctx.putImageData(nightImgData, 0, 0);
+      frontRimRef.current = { w, h, day: dayCanvas, night: nightCanvas };
+    };
+
+    rimImg.decoding = 'async';
+    maskImg.decoding = 'async';
+    rimImg.onload = buildMaskedRim;
+    maskImg.onload = buildMaskedRim;
+    maskImg.onerror = buildMaskedRim;
+    rimImg.src = layer5Pool4FrontUrl;
+    maskImg.src = mask5Url;
+
     return () => {
       cancelled = true;
     };
@@ -358,21 +505,6 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     return () => window.removeEventListener('mousedown', onDown);
   }, [activeMenu]);
 
-  const getLayerOffset = useCallback(
-    (layerIdx: number, vw: number, baseScrollX: number, mouseX: number, mouseY: number) => {
-      const def = LAYOUT.layers[layerIdx];
-      const pMult = settingsRef.current.parallaxMult;
-      const p = def.parallax * pMult;
-      const maxTravel = Math.max(0, (def.width - vw) * 0.5);
-      const desiredShift = (baseScrollX + mouseX * 36) * p;
-      const clampedShift = Math.max(-maxTravel, Math.min(maxTravel, desiredShift));
-      const drawX = (vw - def.width) * 0.5 - clampedShift;
-      const drawY = -mouseY * 2.6 * def.parallax;
-      return { drawX, drawY };
-    },
-    []
-  );
-
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
     const sim = simRef.current;
@@ -382,24 +514,11 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const canvas = sceneCanvasRef.current;
-    if (canvas) {
+    if (canvas && pcCtrlRef.current) {
       const rect = canvas.getBoundingClientRect();
-      const vx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * canvas.width;
-      const vy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * canvas.height;
-      for (const sp of LAYOUT.spouts) {
-        const { drawX, drawY } = getLayerOffset(
-          sp.layerIndex,
-          canvas.width,
-          sim.scrollX,
-          sim.smoothMouseX,
-          sim.smoothMouseY
-        );
-        const sx = drawX + sp.x;
-        const sy = drawY + sp.y;
-        if (Math.hypot(vx - sx, vy - sy) < 30 * sp.scale) {
-          sim.spoutBoosts[sp.id] = 1.0;
-        }
-      }
+      const vx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * TIKI_PC_WIDTH;
+      const vy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * TIKI_PC_HEIGHT;
+      pcCtrlRef.current.boostSpoutAt(vx, vy);
     }
   };
 
@@ -417,7 +536,7 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     if (sim.isDraggingPan) {
       const dx = e.clientX - sim.dragLastClientX;
       sim.dragLastClientX = e.clientX;
-      const scaleX = canvas.width / Math.max(1, rect.width);
+      const scaleX = TIKI_PC_WIDTH / Math.max(1, rect.width);
       const deltaVirtual = -dx * scaleX * 1.15;
       sim.scrollX = Math.max(-155, Math.min(155, sim.scrollX + deltaVirtual));
       sim.scrollVel = deltaVirtual * 14;
@@ -446,135 +565,22 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
   };
 
   useEffect(() => {
-    if (!imagesReady) return;
+    if (!portalTarget) return;
+    const pcCanvas = sceneCanvasRef.current;
+    if (!pcCanvas) return;
+
+    let ctrl: TikiCascadePixelCoreController | null = null;
+    try {
+      ctrl = createTikiCascadePixelCore(pcCanvas, timeModeRef.current);
+      pcCtrlRef.current = ctrl;
+    } catch (err) {
+      console.error('Failed to initialize Tiki Cascade PixelCore renderer:', err);
+    }
+
     let rafId = 0;
     let lastTs = performance.now();
-    const VH = LAYOUT.virtualHeight;
-
-    // ---- Live Voronoi caustic web (水光网纹) -----------------------------------
-    // Each tier owns a periodic grid of wobbling feature points; per pixel we take
-    // the classic cellular F2 - F1 distance: thin bright ridges = interconnected
-    // sunlight caustic net. Two octaves (big net + finer secondary net) make it
-    // look like real pool light rather than a repeating stamp.
-    const cellHash = new Float32Array(CAUSTIC_GRID_X * CAUSTIC_GRID_Y * 4);
-    {
-      const rnd = mulberry32(90210);
-      for (let i = 0; i < cellHash.length; i++) cellHash[i] = rnd();
-    }
-    const ptsA = new Float32Array(CAUSTIC_GRID_X * CAUSTIC_GRID_Y * 2);
-    const ptsB = new Float32Array(CAUSTIC_GRID_X * CAUSTIC_GRID_Y * 2);
-    const updatePoints = (pts: Float32Array, t: number, speed: number, salt: number) => {
-      const n = CAUSTIC_GRID_X * CAUSTIC_GRID_Y;
-      for (let i = 0; i < n; i++) {
-        const h0 = cellHash[(i * 4 + salt) % cellHash.length];
-        const h1 = cellHash[(i * 4 + 1 + salt) % cellHash.length];
-        const h2 = cellHash[(i * 4 + 2 + salt) % cellHash.length];
-        const sp = speed * (0.6 + h2 * 0.8);
-        pts[i * 2] = 0.5 + 0.36 * Math.sin(t * sp + h0 * 6.283) + (h1 - 0.5) * 0.2;
-        pts[i * 2 + 1] = 0.5 + 0.36 * Math.cos(t * sp * 0.83 + h1 * 6.283) + (h0 - 0.5) * 0.2;
-      }
-    };
-    const voronoiRidge = (pts: Float32Array, wx: number, wy: number): number => {
-      const ix = Math.floor(wx);
-      const iy = Math.floor(wy);
-      let f1 = 9;
-      let f2 = 9;
-      for (let oy = -1; oy <= 1; oy++) {
-        const cy = iy + oy;
-        const gy = ((cy % CAUSTIC_GRID_Y) + CAUSTIC_GRID_Y) % CAUSTIC_GRID_Y;
-        for (let ox = -1; ox <= 1; ox++) {
-          const cx = ix + ox;
-          const gx = ((cx % CAUSTIC_GRID_X) + CAUSTIC_GRID_X) % CAUSTIC_GRID_X;
-          const k = (gy * CAUSTIC_GRID_X + gx) * 2;
-          const dx = cx + pts[k] - wx;
-          const dy = cy + pts[k + 1] - wy;
-          const d = dx * dx + dy * dy;
-          if (d < f1) {
-            f2 = f1;
-            f1 = d;
-          } else if (d < f2) {
-            f2 = d;
-          }
-        }
-      }
-      return Math.sqrt(f2) - Math.sqrt(f1);
-    };
-    const causticCanvas = document.createElement('canvas');
-    let causticData: ImageData | null = null;
-
-    const drawCausticWeb = (
-      ctx: CanvasRenderingContext2D,
-      li: number,
-      vw: number,
-      drawX: number,
-      drawY: number,
-      y0: number,
-      y1: number,
-      t: number
-    ) => {
-      const tier = CAUSTIC_TIERS[li];
-      const mask = masksRef.current[li];
-      if (!tier || !mask) return;
-      const sy0 = Math.max(0, Math.round(y0 + drawY));
-      const sy1 = Math.min(VH, Math.round(y1 + drawY));
-      const bh = sy1 - sy0;
-      if (bh <= 0) return;
-      if (causticCanvas.width !== vw || causticCanvas.height < 64) {
-        causticCanvas.width = vw;
-        causticCanvas.height = 64;
-        causticData = null;
-      }
-      const cctx = causticCanvas.getContext('2d');
-      if (!cctx) return;
-      if (!causticData || causticData.width !== vw) causticData = cctx.createImageData(vw, 64);
-      const buf = causticData.data;
-      buf.fill(0);
-
-      updatePoints(ptsA, t, tier.speed, li);
-      updatePoints(ptsB, t * 1.3 + 17, tier.speed * 1.25, li + 2);
-      const cellA = tier.cell;
-      const cellB = tier.cell * 0.58;
-      const driftA = t * tier.driftX;
-      const driftB = -t * tier.driftX * 0.7 + 31;
-      const rows = Math.min(64, bh);
-      for (let r = 0; r < rows; r++) {
-        const sy = sy0 + r;
-        const ly = Math.round(sy - drawY);
-        if (ly < 0 || ly >= mask.h) continue;
-        // Fade in under the feathered shoreline & toward the far top edge of each tier
-        const rowFade = Math.min(1, (ly - y0 + 1) / 4);
-        if (rowFade <= 0) continue;
-        const wyA = (ly * tier.squash) / cellA;
-        const wyB = (ly * tier.squash) / cellB + 5.3;
-        const rowOff = r * vw * 4;
-        for (let sx = 0; sx < vw; sx++) {
-          const lx = Math.round(sx - drawX);
-          if (lx < 0 || lx >= mask.w || mask.data[ly * mask.w + lx] === 0) continue;
-          // gentle domain wobble so the net breathes instead of sliding rigidly
-          const wob = Math.sin(ly * 0.7 + t * 1.7 + lx * 0.05) * 0.6;
-          const ra = voronoiRidge(ptsA, (lx + driftA + wob) / cellA, wyA);
-          let a = 0;
-          let hi = false;
-          if (ra < 0.045) {
-            a = tier.hiA;
-            hi = true;
-          } else if (ra < 0.1) {
-            a = tier.softA;
-          } else {
-            const rb = voronoiRidge(ptsB, (lx + driftB - wob) / cellB, wyB);
-            if (rb < 0.05) a = tier.softA * 0.75;
-          }
-          if (a <= 0) continue;
-          const o = rowOff + sx * 4;
-          buf[o] = hi ? 250 : 222;
-          buf[o + 1] = 255;
-          buf[o + 2] = hi ? 248 : 240;
-          buf[o + 3] = Math.round(a * rowFade);
-        }
-      }
-      cctx.putImageData(causticData, 0, 0, 0, 0, vw, rows);
-      ctx.drawImage(causticCanvas, 0, 0, vw, rows, 0, sy0, vw, rows);
-    };
+    const VW = TIKI_PC_WIDTH;
+    const VH = TIKI_PC_HEIGHT;
 
     // Reusable pixel buffer for the organic desktop waterfall
     const fallCanvas = document.createElement('canvas');
@@ -587,7 +593,8 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       cy: number,
       rx: number,
       ry: number,
-      alphaScale: number
+      alphaScale: number,
+      isNight: boolean
     ) => {
       const x0 = Math.round(cx - rx);
       const x1 = Math.round(cx + rx);
@@ -599,13 +606,19 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
           const nx = (px - cx) / Math.max(1, rx);
           const d2 = nx * nx + ny * ny;
           if (d2 > 1.0) continue;
-          // Crisp 3-tone shading: bright sunlit white dome top -> pale ice-cyan mid -> cool aqua underside
+          // Crisp 3-tone shading: bright sunlit white / moonlit ice dome top -> pale cyan mid -> cool aqua underside
           if (ny < -0.22 || d2 < 0.32) {
-            octx.fillStyle = `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`;
+            octx.fillStyle = isNight
+              ? `rgba(218, 244, 248, ${(0.92 * alphaScale).toFixed(2)})`
+              : `rgba(255, 255, 255, ${(0.95 * alphaScale).toFixed(2)})`;
           } else if (ny < 0.14) {
-            octx.fillStyle = `rgba(204, 252, 244, ${(0.90 * alphaScale).toFixed(2)})`;
+            octx.fillStyle = isNight
+              ? `rgba(132, 214, 224, ${(0.88 * alphaScale).toFixed(2)})`
+              : `rgba(204, 252, 244, ${(0.90 * alphaScale).toFixed(2)})`;
           } else {
-            octx.fillStyle = `rgba(78, 210, 204, ${(0.84 * alphaScale).toFixed(2)})`;
+            octx.fillStyle = isNight
+              ? `rgba(42, 118, 138, ${(0.84 * alphaScale).toFixed(2)})`
+              : `rgba(78, 210, 204, ${(0.84 * alphaScale).toFixed(2)})`;
           }
           octx.fillRect(px, py, 1, 1);
         }
@@ -619,22 +632,15 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
 
       const sim = simRef.current;
       const cfg = settingsRef.current;
-      const imgs = imgsRef.current;
-      const sceneCanvas = sceneCanvasRef.current;
       const wrapEl = viewportWrapRef.current;
+      const isNight = timeModeRef.current === 'night';
 
-      if (!sceneCanvas || !wrapEl || imgs.length < LAYOUT.layers.length) {
+      if (!wrapEl) {
         rafId = requestAnimationFrame(renderFrame);
         return;
       }
 
       const wrapRect = wrapEl.getBoundingClientRect();
-      const targetVW = Math.max(220, Math.min(480, Math.round((wrapRect.width / Math.max(1, wrapRect.height)) * VH)));
-      if (sceneCanvas.width !== targetVW || sceneCanvas.height !== VH) {
-        sceneCanvas.width = targetVW;
-        sceneCanvas.height = VH;
-      }
-      const vw = sceneCanvas.width;
 
       if (!sim.isDraggingPan) {
         if (Math.abs(sim.scrollVel) > 0.2) {
@@ -654,169 +660,160 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       sim.smoothMouseX += (targetMX - sim.smoothMouseX) * Math.min(1, dt * 6.5);
       sim.smoothMouseY += (targetMY - sim.smoothMouseY) * Math.min(1, dt * 6.5);
 
-      for (const id of Object.keys(sim.spoutBoosts)) {
-        sim.spoutBoosts[id] = Math.max(0, sim.spoutBoosts[id] - dt * 0.48);
+      // =====================================================================
+      // PASS 1A: PixelCore WebGL2 16/32-bit Deferred-Lit Tiki Cascade Scene
+      // =====================================================================
+      if (ctrl) {
+        ctrl.renderFrame(dt, {
+          scrollX: sim.scrollX,
+          mouseX: sim.smoothMouseX,
+          mouseY: sim.smoothMouseY,
+          flowMult: cfg.flowMult,
+          parallaxMult: cfg.parallaxMult,
+        });
       }
 
       // =====================================================================
-      // PASS 1: 6-Layer Gradient-Separated 2D Pixel-Art Lagoons + 流光 + Ripples
+      // PASS 1B: Reused Original Bottom Mossy Rock Rim + Spillway Foam Crest
       // =====================================================================
-      const ctx = sceneCanvas.getContext('2d');
-      if (ctx) {
-        ctx.imageSmoothingEnabled = false;
-        ctx.clearRect(0, 0, vw, VH);
+      const rimCanvas = frontRimCanvasRef.current;
+      const rim = frontRimRef.current;
+      const rimW = rim ? rim.w : 880;
+      const camDeltaX = ctrl ? ctrl.getCameraDeltaX() : 0;
+      const rimDrawX = Math.round((VW - rimW) * 0.5 - camDeltaX * 1.12);
+      const rimDrawY = Math.round(-sim.smoothMouseY * 1.8);
 
-        for (let li = 0; li < LAYOUT.layers.length; li++) {
-          const def = LAYOUT.layers[li];
-          const img = imgs[li];
-          const off = getLayerOffset(li, vw, sim.scrollX, sim.smoothMouseX, sim.smoothMouseY);
-          const dx = Math.round(off.drawX);
-          const dy = Math.round(off.drawY);
+      const spillScreenList: Array<{ x0: number; x1: number; cx: number; y: number }> = [];
+      const scaleToScreenX = wrapRect.width / VW;
+      const scaleToScreenY = wrapRect.height / VH;
 
-          ctx.drawImage(img, dx, dy);
+      if (rimCanvas) {
+        if (rimCanvas.width !== VW || rimCanvas.height !== VH) {
+          rimCanvas.width = VW;
+          rimCanvas.height = VH;
+        }
+        const rctx = rimCanvas.getContext('2d');
+        if (rctx) {
+          rctx.imageSmoothingEnabled = false;
+          rctx.clearRect(0, 0, VW, VH);
 
-          // A) Living sunlit Voronoi caustic web (水光网纹) confined to open water pixels
-          if (def.poolWater) {
-            drawCausticWeb(ctx, li, vw, dx, dy, def.poolWater.y0 - 3, def.poolWater.y1, t);
-          }
+          // 1) Accelerating spillway foam crest brimming over the bottom rock channel
+          for (const sw of LAYOUT.spillways) {
+            const sx0 = Math.round(rimDrawX + sw.x0);
+            const sx1 = Math.round(rimDrawX + sw.x1);
+            const clamped0 = Math.max(2, sx0);
+            const clamped1 = Math.min(VW - 2, sx1);
+            if (clamped1 - clamped0 < 10) continue;
 
-          // B) Live Animated Shoreline Contact Ripples pulsing gently around every rock/statue island!
-          if (def.shores) {
-            for (const sh of def.shores) {
-              const sx0 = Math.round(off.drawX + sh.x0);
-              const sx1 = Math.round(off.drawX + sh.x1);
-              if (sx1 < 0 || sx0 > vw) continue;
-              const sy = Math.round(off.drawY + sh.y);
-              const ripplePhase = (t * 0.85 + sh.x0 * 0.02) % 1;
-              const dropOffset = 2 + Math.round(ripplePhase * 3);
-              const alpha = Math.sin(ripplePhase * Math.PI) * 0.55;
-              if (alpha > 0.08 && sy + dropOffset < VH) {
-                ctx.fillStyle = `rgba(224, 255, 255, ${alpha.toFixed(2)})`;
-                const step = 6;
-                for (let x = Math.max(0, sx0 + 2); x < Math.min(vw, sx1 - 2); x += step) {
-                  const segW = Math.min(3, sx1 - x);
-                  if (((x + Math.floor(t * 4)) & 3) !== 0) {
-                    ctx.fillRect(x, sy + dropOffset, segW, 1);
-                  }
+            const lipY = VH - 6;
+            for (let x = clamped0; x < clamped1; x++) {
+              const lx = x - rimDrawX;
+              const edge = Math.min(x - clamped0, clamped1 - 1 - x);
+              for (let ry = 0; ry < 6; ry++) {
+                const n = sampleTile(WF_FOAM, lx * 1.0, ry * 3 - t * 40);
+                const thr = 0.62 - ry * 0.06 + (edge < 3 ? -0.12 : 0);
+                if (n > thr + 0.18) {
+                  rctx.fillStyle = isNight ? 'rgba(218, 246, 248, 0.90)' : 'rgba(255, 255, 255, 0.94)';
+                } else if (n > thr) {
+                  rctx.fillStyle = isNight ? 'rgba(138, 220, 228, 0.78)' : 'rgba(200, 252, 242, 0.82)';
+                } else if (ry >= 3 && n > thr - 0.2) {
+                  rctx.fillStyle = isNight ? 'rgba(64, 158, 174, 0.56)' : 'rgba(132, 236, 224, 0.60)';
+                } else {
+                  continue;
                 }
+                rctx.fillRect(x, lipY + ry, 1, 1);
               }
             }
+
+            spillScreenList.push({
+              x0: wrapRect.left + clamped0 * scaleToScreenX,
+              x1: wrapRect.left + clamped1 * scaleToScreenX,
+              cx: wrapRect.left + (clamped0 + clamped1) * 0.5 * scaleToScreenX,
+              y: wrapRect.top + (VH - 2) * scaleToScreenY,
+            });
           }
 
-          // C) Front-facing spouting stone deities belonging to this tier!
-          const layerSpouts = LAYOUT.spouts.filter((s) => s.layerIndex === li);
-          for (const sp of layerSpouts) {
-            const mx = Math.round(off.drawX + sp.x);
-            const my = Math.round(off.drawY + sp.y);
-            if (mx < -36 || mx > vw + 36) continue;
+          // 1B) PixelCore Pineapple & Coconut floating in the frontmost Tier-4 lagoon water,
+          //     gently bobbing and drifting toward the right-side spillway opening!
+          const mainSpill = LAYOUT.spillways[0];
+          for (const fr of sim.fruits) {
+            if (fr.stage !== 'pool') continue;
+            const sp = fruitSpritesRef.current[fr.kind];
+            if (mainSpill) {
+              fr.poolX += fr.driftSpeed * (0.75 + 0.25 * cfg.flowMult) * dt;
+            }
+            const fx = Math.round(rimDrawX + fr.poolX);
+            const bob = Math.sin(t * 2.5 + fr.phase) * 1.4;
+            const tilt = Math.sin(t * 1.85 + fr.phase) * 0.14;
+            // Waterline sits right in the frontmost bright Tier-4 water (y ~ 206..212)
+            const waterLineY = Math.round(209 + rimDrawY + bob * 0.45);
+            const drawSize = fr.kind === 'pineapple' ? 20 : 17;
 
-            const boost = sim.spoutBoosts[sp.id] ?? 0;
-            const flow = cfg.flowMult * (1 + boost * 0.85);
-            const targetSplashY = Math.round(off.drawY + sp.splashY + boost * 3);
-            const jetH = Math.max(12, targetSplashY - my);
-            const baseW = Math.max(2, Math.round(3.2 * sp.scale * Math.sqrt(flow)));
-            const splashX = mx + Math.round(sp.arcSpread * 22);
+            if (fx > -24 && fx < VW + 24) {
+              // Animated water-surface contact ripple ring around the floating fruit
+              const ripPhase = (t * 1.15 + fr.phase) % 1;
+              const ripRx = Math.round(6 + ripPhase * 5);
+              const ripAlpha = Math.sin(ripPhase * Math.PI) * 0.62;
+              if (ripAlpha > 0.08) {
+                rctx.fillStyle = isNight
+                  ? `rgba(148, 224, 232, ${ripAlpha.toFixed(2)})`
+                  : `rgba(232, 255, 252, ${ripAlpha.toFixed(2)})`;
+                rctx.fillRect(fx - ripRx, waterLineY + 1, 3, 1);
+                rctx.fillRect(fx + ripRx - 2, waterLineY + 1, 3, 1);
+                rctx.fillRect(fx - Math.round(ripRx * 0.55), waterLineY + 2, Math.max(2, Math.round(ripRx * 1.1)), 1);
+              }
 
-            // Pixelated concentric foam splash rings
-            for (let rIdx = 0; rIdx < 3; rIdx++) {
-              const cycle = (t * (1.55 + boost * 0.7) + rIdx * 0.33 + sp.x * 0.01) % 1;
-              const rx = Math.round((4 + cycle * 13) * sp.scale * Math.sqrt(flow));
-              const ry = Math.max(1, Math.round(rx * 0.3));
-              const alpha = (1 - cycle) * 0.78;
-              ctx.fillStyle =
-                rIdx === 0
-                  ? `rgba(244, 255, 255, ${alpha.toFixed(2)})`
-                  : `rgba(164, 248, 244, ${(alpha * 0.75).toFixed(2)})`;
-              for (let a = 0; a < 16; a++) {
-                const ang = (a / 16) * Math.PI * 2;
-                ctx.fillRect(
-                  Math.round(splashX + Math.cos(ang) * rx),
-                  Math.round(targetSplashY + Math.sin(ang) * ry),
-                  1,
-                  1
+              // Draw fruit sprite softly clipped at the waterline so its base sits IN the water
+              if (sp) {
+                rctx.save();
+                rctx.beginPath();
+                rctx.rect(0, 0, VW, waterLineY + 1);
+                rctx.clip();
+                rctx.translate(fx, waterLineY - drawSize * 0.34 + bob * 0.55);
+                rctx.rotate(tilt);
+                rctx.imageSmoothingEnabled = false;
+                rctx.drawImage(
+                  isNight ? sp.night : sp.day,
+                  -Math.round(drawSize * 0.5),
+                  -Math.round(drawSize * 0.5),
+                  drawSize,
+                  drawSize
                 );
+                rctx.restore();
               }
+
+              // Subtle bright waterline meniscus glint across the fruit's submerged front edge
+              rctx.fillStyle = isNight ? 'rgba(138, 218, 228, 0.72)' : 'rgba(246, 255, 254, 0.88)';
+              rctx.fillRect(fx - 5, waterLineY, 10, 1);
             }
 
-            // Frothy 3-tone pixel splash crown
-            const crownR = Math.round((3.8 + Math.sin(t * 14 + sp.x) * 1.0) * sp.scale * flow);
-            ctx.fillStyle = 'rgba(130, 236, 244, 0.88)';
-            ctx.fillRect(splashX - crownR - 1, targetSplashY - 1, crownR * 2 + 2, 2);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
-            ctx.fillRect(splashX - Math.max(1, crownR - 1), targetSplashY - 3, Math.max(2, (crownR - 1) * 2), 2);
-
-            // Parabolic foreshortened pixel water jet
-            const steps = Math.max(12, Math.round(jetH));
-            for (let s = 0; s <= steps; s++) {
-              const u = s / steps;
-              const py = Math.round(my - Math.sin(u * Math.PI) * 2.4 * sp.scale * flow + u * u * jetH * 0.35 + u * jetH * 0.65);
-              const px = Math.round(mx + sp.arcSpread * 22 * u + Math.sin(u * 9 - t * 18 + sp.x) * 0.55);
-              const streamW = Math.max(2, Math.round(baseW * (0.72 + u * 0.88)));
-
-              ctx.fillStyle = 'rgba(24, 158, 192, 0.84)';
-              ctx.fillRect(px - Math.floor(streamW * 0.5) - 1, py, streamW + 2, 2);
-              ctx.fillStyle = 'rgba(116, 236, 244, 0.92)';
-              ctx.fillRect(px - Math.floor(streamW * 0.5), py, streamW, 2);
-
-              const streakPulse = Math.sin(u * 14 - t * 24 + sp.x * 0.3);
-              if (streakPulse > -0.15) {
-                const hiW = Math.max(1, Math.floor(streamW * 0.45));
-                ctx.fillStyle = streakPulse > 0.45 ? 'rgba(255, 255, 255, 0.96)' : 'rgba(218, 255, 254, 0.84)';
-                ctx.fillRect(px - Math.floor(hiW * 0.5), py, hiW, 2);
+            // Once the fruit reaches the spillway channel & desktop overflow is active, tip into the waterfall!
+            if (mainSpill && fr.poolX >= mainSpill.cx - 4) {
+              if (cfg.desktopOverflow && spillScreenList.length > 0) {
+                const swScr = spillScreenList[0];
+                fr.stage = 'waterfall';
+                fr.ovX = swScr.cx / OVERFLOW_PIXEL_SCALE + (fr.kind === 'pineapple' ? -2 : 2);
+                fr.ovY = swScr.y / OVERFLOW_PIXEL_SCALE - 4;
+                fr.vx = 0;
+                fr.vy = 16;
+                fr.rot = tilt;
+                fr.vRot = fr.rollDir * 1.1;
+              } else if (cfg.desktopOverflow) {
+                fr.poolX = mainSpill.cx - 6;
+              } else {
+                // If desktop overflow is turned off, loop gently in the front pool
+                fr.poolX = 370;
               }
-            }
-
-            for (let d = 0; d < 6; d++) {
-              const phase = (t * (2.6 + boost) + d * 0.17 + sp.x * 0.03) % 1;
-              const side = (d % 2 === 0 ? 1 : -1) * (0.4 + (d % 3) * 0.35);
-              const dxDrop = Math.round(splashX + side * phase * 11 * sp.scale * flow);
-              const dyDrop = Math.round(targetSplashY - Math.sin(phase * Math.PI) * (6 + boost * 4) * sp.scale);
-              ctx.fillStyle = phase < 0.5 ? 'rgba(255, 255, 255, 0.94)' : 'rgba(176, 252, 248, 0.68)';
-              ctx.fillRect(dxDrop, dyDrop, 1, 1);
             }
           }
 
-          // Outermost Pool (Layer 5): project natural open-water overflow channels between mossy rocks!
-          if (li === LAYOUT.layers.length - 1) {
-            const spillScreenList: Array<{ x0: number; x1: number; cx: number; y: number }> = [];
-            const scaleToScreenX = wrapRect.width / Math.max(1, vw);
-            const scaleToScreenY = wrapRect.height / VH;
-
-            for (const sw of LAYOUT.spillways) {
-              const sx0 = Math.round(off.drawX + sw.x0);
-              const sx1 = Math.round(off.drawX + sw.x1);
-              const clamped0 = Math.max(2, sx0);
-              const clamped1 = Math.min(vw - 2, sx1);
-              if (clamped1 - clamped0 < 10) continue;
-
-              // Curved sunlit foam crest brimming right over the bottom edge
-              const lipY = VH - 6;
-              for (let x = clamped0; x < clamped1; x++) {
-                const lx = x - Math.round(off.drawX);
-                const edge = Math.min(x - clamped0, clamped1 - 1 - x);
-                for (let ry = 0; ry < 6; ry++) {
-                  const n = sampleTile(WF_FOAM, lx * 1.0, ry * 3 - t * 40);
-                  // brighter, foamier as water accelerates toward the brink
-                  const thr = 0.62 - ry * 0.06 + (edge < 3 ? -0.12 : 0);
-                  if (n > thr + 0.18) ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-                  else if (n > thr) ctx.fillStyle = 'rgba(200, 252, 242, 0.82)';
-                  else if (ry >= 3 && n > thr - 0.2) ctx.fillStyle = 'rgba(132, 236, 224, 0.6)';
-                  else continue;
-                  ctx.fillRect(x, lipY + ry, 1, 1);
-                }
-              }
-
-              spillScreenList.push({
-                x0: wrapRect.left + clamped0 * scaleToScreenX,
-                x1: wrapRect.left + clamped1 * scaleToScreenX,
-                cx: wrapRect.left + (clamped0 + clamped1) * 0.5 * scaleToScreenX,
-                y: wrapRect.top + (VH - 2) * scaleToScreenY,
-              });
-            }
-            sim.activeSpillways = spillScreenList;
+          // 2) Draw masked original bottom mossy volcanic rock rim cleanly on top
+          if (rim) {
+            rctx.drawImage(isNight ? rim.night : rim.day, rimDrawX, rimDrawY);
           }
         }
       }
+      sim.activeSpillways = spillScreenList;
 
       // =====================================================================
       // PASS 2: CLASSIC 16-BIT/32-BIT PIXEL WATERFALL & DOM-AWARE WET TASKBAR
@@ -963,6 +960,12 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
               }
               const fbuf = fallData.data;
               const stride = fallCanvas.width;
+              const wfDeep = isNight ? WF_N_DEEP : WF_DEEP;
+              const wfMid = isNight ? WF_N_MID : WF_MID;
+              const wfLight = isNight ? WF_N_LIGHT : WF_LIGHT;
+              const wfFoam = isNight ? WF_N_FOAM : WF_FOAM_C;
+              const wfWhite = isNight ? WF_N_WHITE : WF_WHITE;
+
               // Clear active rectangle only
               for (let ry = 0; ry < bh; ry++) {
                 fbuf.fill(0, ry * stride * 4, (ry * stride + bw) * 4);
@@ -1007,9 +1010,9 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
                   if (distEdge > 0.0) {
                     if (fineN > 0.74 + distEdge * 1.4 && bayer < 0.55) {
                       const o = rowOff + rx * 4;
-                      fbuf[o] = 224;
-                      fbuf[o + 1] = 254;
-                      fbuf[o + 2] = 248;
+                      fbuf[o] = isNight ? 156 : 224;
+                      fbuf[o + 1] = isNight ? 226 : 254;
+                      fbuf[o + 2] = isNight ? 236 : 248;
                       fbuf[o + 3] = 178;
                     }
                     continue;
@@ -1024,9 +1027,9 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
                     const cornerCut = (1 - lipFade) * 0.24;
                     if (normX > 0.96 - cornerCut + (foamN - 0.5) * 0.12) continue;
                     const foamLip = foamN * 0.68 + bodyN * 0.32 - lipFade * 0.24;
-                    if (foamLip > 0.44) col = WF_WHITE;
-                    else if (foamLip > 0.26) col = WF_FOAM_C;
-                    else col = WF_LIGHT;
+                    if (foamLip > 0.44) col = wfWhite;
+                    else if (foamLip > 0.26) col = wfFoam;
+                    else col = wfLight;
                   } else {
                     // 2) Main organic falling body: combines slower liquid veils + faster breaking lace foam
                     const bottomBreak = u > 0.72 ? (u - 0.72) / 0.28 : 0;
@@ -1040,15 +1043,15 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
                     // Foam lace gets brighter at the upper drop & near the churning impact mist
                     const foamScore = foamN * 0.62 + fineN * 0.38 + (1 - u) * 0.08 + bottomBreak * 0.22;
                     if (foamScore > 0.79 || (bodyN > 0.77 && foamN > 0.63)) {
-                      col = WF_WHITE;
+                      col = wfWhite;
                     } else if (foamScore > 0.67 || (bodyN > 0.67 && fineN > 0.55)) {
-                      col = WF_FOAM_C;
+                      col = wfFoam;
                     } else if (density > 0.52) {
-                      col = WF_LIGHT;
+                      col = wfLight;
                     } else if (density > 0.36) {
-                      if (0.86 > bayer) col = WF_MID;
+                      if (0.86 > bayer) col = wfMid;
                     } else {
-                      if (0.72 > bayer) col = WF_DEEP;
+                      if (0.72 > bayer) col = wfDeep;
                     }
                   }
 
@@ -1075,7 +1078,7 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
               const centerBoost = 1 - Math.abs(frac) * 0.45;
               const radX = (3.4 + centerBoost * 3.4 + nB * 2.4) * Math.sqrt(flow);
               const radY = (3.0 + centerBoost * 2.2 + nA * 3.2) * Math.sqrt(flow);
-              drawPixelFoamPuff(octx, px, floorY - 1.8 - nB * 2.8, radX, radY, 0.96);
+              drawPixelFoamPuff(octx, px, floorY - 1.8 - nB * 2.8, radX, radY, 0.96, isNight);
             }
 
             // Subtle rising pixel mist halo around the impact zone
@@ -1086,8 +1089,11 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
                 const lift = Math.round((mVal - 0.60) * 30);
                 const distFade = 1 - Math.abs(mx) / Math.max(1, mistSpan);
                 if (distFade > 0.12) {
-                  octx.fillStyle =
-                    mVal > 0.78
+                  octx.fillStyle = isNight
+                    ? mVal > 0.78
+                      ? `rgba(218, 244, 248, ${(0.76 * distFade).toFixed(2)})`
+                      : `rgba(126, 206, 220, ${(0.54 * distFade).toFixed(2)})`
+                    : mVal > 0.78
                       ? `rgba(255, 255, 255, ${(0.80 * distFade).toFixed(2)})`
                       : `rgba(196, 252, 244, ${(0.58 * distFade).toFixed(2)})`;
                   octx.fillRect(impactX + mx, floorY - 4 - lift, 1, 1);
@@ -1346,6 +1352,146 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
               octx.fillRect(rx + Math.round(rad * 0.5), ry - 1, 2, 1);
             }
           }
+
+          // 6. PixelCore Pineapple & Coconut slowly flowing down the waterfall onto the desktop
+          //    and rolling gently to a complete stop -> transforming seamlessly into desktop icons!
+          const activeSpill0 = localSpills[0] ?? null;
+          const restY = floorY - 12; // icon center sits cleanly on the desktop just above taskbar
+          const iconOvSize = 18; // 18 * 2 = 36 CSS px (matches Win2K 32px desktop icon!)
+          for (const fr of sim.fruits) {
+            if (fr.stage !== 'waterfall' && fr.stage !== 'desktop') continue;
+            const sp = fruitSpritesRef.current[fr.kind];
+
+            if (fr.stage === 'waterfall') {
+              // Pleasant, readable slow flow down the waterfall stream
+              const targetVy = 46 * Math.sqrt(flow);
+              fr.vy += (targetVy - fr.vy) * Math.min(1, dt * 2.8);
+              fr.ovY += fr.vy * dt;
+
+              // Gently follow the waterfall centerline & subtle organic sway
+              if (activeSpill0) {
+                const dropH = Math.max(20, floorY - activeSpill0.y);
+                const u = Math.max(0, Math.min(1, (fr.ovY - activeSpill0.y) / dropH));
+                const fallTime = Math.sqrt((2 * dropH) / 480);
+                const driftX = -sim.winVx * fallTime * 0.44;
+                const sway = Math.sin(t * 4.2 + fr.phase) * 2.2;
+                const targetX = activeSpill0.cx + driftX * (u * u) + sway + (fr.kind === 'pineapple' ? -2.5 : 2.5);
+                fr.ovX += (targetX - fr.ovX) * Math.min(1, dt * 5.0);
+              }
+              fr.rot = Math.sin(t * 3.8 + fr.phase) * 0.32;
+
+              // Spawn trailing foam spray droplets as the fruit rides the waterfall
+              if (sim.drops.length < 280 && Math.random() < 0.35) {
+                sim.drops.push({
+                  x: fr.ovX + (Math.random() - 0.5) * 10,
+                  y: fr.ovY + 4,
+                  vx: (Math.random() - 0.5) * 24,
+                  vy: -12 - Math.random() * 20,
+                  life: 0,
+                  maxLife: 0.42,
+                  kind: 'spray',
+                  size: 1,
+                  bright: true,
+                });
+              }
+
+              // Reached the desktop surface above the taskbar!
+              if (fr.ovY >= restY) {
+                fr.ovY = restY;
+                fr.stage = 'desktop';
+                // Roll outward left (Pineapple) or right (Coconut) so they stop neatly spaced apart
+                fr.vx = fr.rollDir * (56 + Math.random() * 14);
+                fr.vy = -28;
+                fr.vRot = fr.rollDir * 4.2;
+
+                // Splash burst on landing
+                for (let b = 0; b < 10; b++) {
+                  if (sim.drops.length < 280) {
+                    const side = b % 2 === 0 ? -1 : 1;
+                    sim.drops.push({
+                      x: fr.ovX + side * (2 + Math.random() * 5),
+                      y: floorY - 3,
+                      vx: side * (22 + Math.random() * 44),
+                      vy: -(44 + Math.random() * 58),
+                      life: 0,
+                      maxLife: 0.55,
+                      kind: 'spray',
+                      size: b % 3 === 0 ? 2 : 1,
+                      bright: true,
+                    });
+                  }
+                }
+              }
+            } else if (fr.stage === 'desktop') {
+              // Bounce gently & glide/roll horizontally with smooth friction until completely stopped
+              fr.vy += 240 * dt;
+              fr.ovY += fr.vy * dt;
+              if (fr.ovY >= restY) {
+                fr.ovY = restY;
+                if (Math.abs(fr.vy) > 12) {
+                  fr.vy = -fr.vy * 0.28;
+                } else {
+                  fr.vy = 0;
+                }
+              }
+
+              fr.ovX += fr.vx * dt;
+              // Keep safely away from left built-in desktop icons and right screen edge
+              const minOvX = Math.max(58, Math.round(118 / OVERFLOW_PIXEL_SCALE));
+              const maxOvX = Math.max(minOvX + 40, pw - 42);
+              if (fr.ovX < minOvX) {
+                fr.ovX = minOvX;
+                fr.vx = Math.abs(fr.vx) * 0.35;
+              } else if (fr.ovX > maxOvX) {
+                fr.ovX = maxOvX;
+                fr.vx = -Math.abs(fr.vx) * 0.35;
+              }
+
+              // Smooth rolling deceleration on the wet desktop surface
+              fr.vx *= Math.pow(0.18, dt);
+              fr.rot += fr.vRot * dt;
+              fr.vRot *= Math.pow(0.12, dt);
+              // Ease upright neatly as it slows to a stop so icon transition is seamless!
+              if (Math.abs(fr.vx) < 18) {
+                fr.rot += (0 - fr.rot) * Math.min(1, dt * 7.5);
+              }
+
+              // Wet trail on taskbar directly beneath rolling fruit
+              const ix = Math.round(fr.ovX);
+              if (ix >= 0 && ix < pw) {
+                wet[ix] = Math.min(1, wet[ix] + dt * 1.4);
+              }
+
+              // Completely stopped -> transform seamlessly into the real Windows 2000 desktop icon!
+              if (Math.abs(fr.vx) < 2.2 && fr.ovY >= restY - 0.5 && Math.abs(fr.vy) < 2) {
+                fr.stage = 'done';
+                const screenCenterX = Math.round(fr.ovX * OVERFLOW_PIXEL_SCALE);
+                const screenTopY = Math.round((floorY - 26) * OVERFLOW_PIXEL_SCALE);
+                onFruitLandedRef.current?.({
+                  kind: fr.kind,
+                  x: Math.max(96, Math.min(hostW - 84, screenCenterX - 37)),
+                  y: Math.max(40, Math.min(hostH - 96, screenTopY)),
+                });
+                continue;
+              }
+            }
+
+            // Draw the PixelCore fruit sprite on the desktop overlay canvas
+            if (sp) {
+              octx.save();
+              octx.translate(Math.round(fr.ovX), Math.round(fr.ovY));
+              octx.rotate(fr.rot);
+              octx.imageSmoothingEnabled = false;
+              octx.drawImage(
+                isNight ? sp.night : sp.day,
+                -Math.round(iconOvSize * 0.5),
+                -Math.round(iconOvSize * 0.5),
+                iconOvSize,
+                iconOvSize
+              );
+              octx.restore();
+            }
+          }
         }
       }
 
@@ -1353,8 +1499,14 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
     };
 
     rafId = requestAnimationFrame(renderFrame);
-    return () => cancelAnimationFrame(rafId);
-  }, [imagesReady, portalTarget, getLayerOffset]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (pcCtrlRef.current === ctrl) {
+        pcCtrlRef.current = null;
+      }
+      ctrl?.dispose();
+    };
+  }, [portalTarget]);
 
   return (
     <div
@@ -1537,11 +1689,13 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
         </div>
       </div>
 
-      {/* Pure Full-Bleed 2D Realistic Pixel-Art 6-Layer Parallax Viewport */}
+      {/* Pure Full-Bleed 2D PixelCore Deferred-Lit Viewport + Original Bottom Mossy Rock Rim */}
       <div className="flex-1 min-h-0 p-[3px] flex flex-col">
         <div
           ref={viewportWrapRef}
-          className="flex-1 min-h-[220px] win2k-sunken bg-[#4CC4CA] relative overflow-hidden"
+          className={`flex-1 min-h-[220px] win2k-sunken relative overflow-hidden ${
+            timeMode === 'night' ? 'bg-[#121933]' : 'bg-[#4CC4CA]'
+          }`}
         >
           <canvas
             ref={sceneCanvasRef}
@@ -1553,6 +1707,11 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
             onPointerUp={handlePointerUp}
             onPointerLeave={handlePointerLeave}
             onWheel={handleWheel}
+          />
+          <canvas
+            ref={frontRimCanvasRef}
+            className="absolute inset-0 w-full h-full block pointer-events-none"
+            style={{ imageRendering: 'pixelated' }}
           />
         </div>
       </div>
@@ -1571,14 +1730,16 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
               </button>
             </div>
             <div className="p-3 text-[11px] space-y-2 leading-relaxed">
-              <div className="font-bold">提基石泉 (Tiki Cascade) v1.0</div>
+              <div className="font-bold">提基石泉 (Tiki Cascade) v2.0</div>
               <p>
-                6 层 2D 写实像素视差景观：包含 5 种不同造型的远古石像、水面倒影与石岸涟漪、4 层水色自然渐变泻湖，以及经典街机像素三层结构瀑布与底栏智能水渍物理效果。
+                16/32-bit 2D 延迟光照像素视差景观：包含 6 尊精雕远古石像、动态水光焦散与 4 层水色分层泻湖、岩石漂木麻绳提基灯笼、原生前岸火山岩沿，以及桌面溢流像素瀑布与底栏智能水渍物理效果。
               </p>
               <p>
-                · 在画面上左右拖动或滚动滚轮：平移 6 层视差画卷
+                · 在画面上左右拖动或滚动滚轮：平移多层视差画卷
                 <br />
                 · 点击任意石像：增强该石像正面喷泉水压
+                <br />
+                · 按 N 键：手动切换白天 / 夜晚余晖（默认随本地真实时间自动切换）
                 <br />
                 · 拖动窗口：溢流瀑布携带惯性跟随，并在原处留下逐渐风干的水渍
               </p>

@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   AppId,
   ColorSchemeId,
@@ -65,7 +66,15 @@ import { RoyalHawaiiMenuApp } from './components/apps/RoyalHawaiiMenuApp';
 import type { RoyalBarDrinkId } from './core/royalHawaiiBarDrinks';
 import { PalmBathApp } from './components/apps/PalmBathApp';
 import { TikiPoolApp } from './components/apps/TikiPoolApp';
-import { TikiCascadeApp } from './components/apps/TikiCascadeApp';
+import {
+  TikiCascadeApp,
+  type CascadeFruitKind,
+  type LandedCascadeFruit,
+} from './components/apps/TikiCascadeApp';
+import iconPineappleUrl from './assets/images/tiki_cascade/icon_pineapple.png';
+import iconCoconutUrl from './assets/images/tiki_cascade/icon_coconut.png';
+import pineapplePhotoUrl from './assets/images/tiki_cascade/pineapple_photo.webp';
+import coconutPhotoUrl from './assets/images/tiki_cascade/coconut_photo.webp';
 import { ImagingApp } from './components/apps/ImagingApp';
 import { MediaPlayerApp } from './components/apps/MediaPlayerApp';
 import { CrtGlassOverlay, CrtOpticsSvgDefs } from './components/os/CrtOpticsOverlay';
@@ -368,6 +377,8 @@ export default function App() {
   const [windows, setWindows] = useState<WindowState[]>([]);
   const [royalBarDrinkId, setRoyalBarDrinkId] = useState<RoyalBarDrinkId>('rain-killer');
   const [palmBathReadyIds, setPalmBathReadyIds] = useState<Record<string, boolean>>({});
+  const [landedFruits, setLandedFruits] = useState<Partial<Record<CascadeFruitKind, LandedCascadeFruit>>>({});
+  const [activeFruitPopup, setActiveFruitPopup] = useState<CascadeFruitKind | null>(null);
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
   const [startMenuOpen, setStartMenuOpen] = useState(false);
@@ -446,6 +457,15 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(t);
   }, [powerState]);
+
+  useEffect(() => {
+    if (!activeFruitPopup) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveFruitPopup(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeFruitPopup]);
 
   const focusWindow = useCallback((id: string) => {
     zCounterRef.current += 1;
@@ -1709,6 +1729,13 @@ export default function App() {
         return (
           <TikiCascadeApp
             windowZIndex={win.zIndex}
+            landedFruits={landedFruits}
+            onFruitLanded={(fruit) =>
+              setLandedFruits((prev) => ({
+                ...prev,
+                [fruit.kind]: fruit,
+              }))
+            }
             onClose={() => closeWindow(win.id)}
           />
         );
@@ -1803,6 +1830,83 @@ export default function App() {
             setContextMenu(null);
           }}
         />
+
+        {/* Landed PixelCore Waterfall Fruits -> Realistic Desktop Icons (Pineapple & Coconut) */}
+        {showDesktopIcons &&
+          (['pineapple', 'coconut'] as CascadeFruitKind[]).map((kind) => {
+            const fruit = landedFruits[kind];
+            if (!fruit) return null;
+            const iconId = `desk-cascade-${kind}`;
+            const isSelected = selectedIconId === iconId;
+            const label = kind === 'pineapple' ? 'Pineapple' : 'Coconut';
+            const iconSrc = kind === 'pineapple' ? iconPineappleUrl : iconCoconutUrl;
+            return (
+              <button
+                key={kind}
+                type="button"
+                aria-label={label}
+                data-testid={`cascade-fruit-icon-${kind}`}
+                style={{ left: `${fruit.x}px`, top: `${fruit.y}px` }}
+                className={`w2k-desktop-icon absolute z-20 w-[74px] py-1 px-1 flex flex-col items-center gap-1 bg-transparent border-0 cursor-pointer focus:outline-none ${
+                  isSelected ? 'selected' : ''
+                }`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedIconId(iconId);
+                  setActiveFruitPopup(kind);
+                }}
+              >
+                <img
+                  src={iconSrc}
+                  alt={label}
+                  width={36}
+                  height={36}
+                  draggable={false}
+                  style={{ imageRendering: 'pixelated' }}
+                  className="block w-[36px] h-[36px] object-contain"
+                />
+                <span className="w2k-desktop-label line-clamp-2">{label}</span>
+              </button>
+            );
+          })}
+
+        {/* Pure Image-Only Popup for Pineapple / Coconut (portaled above desktop waterfall) */}
+        {activeFruitPopup &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              data-testid={`cascade-fruit-popup-${activeFruitPopup}`}
+              className="fixed inset-0 flex items-center justify-center bg-black/35"
+              style={{ zIndex: 10050 }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveFruitPopup(null);
+              }}
+            >
+              <div
+                className="w2k-window-frame p-[2px] bg-[var(--w2k-face)] shadow-lg"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="w2k-titlebar flex items-center justify-end px-1 py-[2px]">
+                  <button
+                    type="button"
+                    aria-label="关闭"
+                    className="w2k-win-btn text-[10px]"
+                    onClick={() => setActiveFruitPopup(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <img
+                  src={activeFruitPopup === 'pineapple' ? pineapplePhotoUrl : coconutPhotoUrl}
+                  alt={activeFruitPopup === 'pineapple' ? 'Pineapple' : 'Coconut'}
+                  draggable={false}
+                  className="block w-[460px] max-w-[84vw] max-h-[80vh] aspect-square object-cover"
+                />
+              </div>
+            </div>,
+            document.body
+          )}
 
         {/* Open Application Windows */}
         {windows.map((win) => (
