@@ -58,6 +58,8 @@ import {
   SndVolApp,
 } from './components/apps/TrayDialogsApp';
 import { RoyalHawaiiApp } from './components/apps/RoyalHawaiiApp';
+import { RoyalHawaiiMenuApp } from './components/apps/RoyalHawaiiMenuApp';
+import type { RoyalBarDrinkId } from './core/royalHawaiiBarDrinks';
 import { PalmBathApp } from './components/apps/PalmBathApp';
 import { TikiPoolApp } from './components/apps/TikiPoolApp';
 import { TikiCascadeApp } from './components/apps/TikiCascadeApp';
@@ -280,13 +282,26 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
   'royal-hawaii': {
     title: 'Royal Hawaii',
     icon: 'royal-hawaii',
-    width: 680,
-    height: 496,
-    minWidth: 480,
+    width: 660,
+    height: 522,
+    minWidth: 460,
     minHeight: 360,
     resizable: true,
     maximizable: true,
     minimizable: true,
+    singleton: true,
+  },
+  'royal-hawaii-menu': {
+    title: "EXOTIC DRINKS - Trader Vic's",
+    icon: 'royal-hawaii',
+    width: 332,
+    height: 522,
+    minWidth: 296,
+    minHeight: 430,
+    resizable: true,
+    maximizable: false,
+    minimizable: true,
+    singleton: true,
   },
   'palm-bath': {
     title: '棕榈浴场',
@@ -348,6 +363,7 @@ const APP_BLUEPRINTS: Record<AppId, AppBlueprint> = {
 export default function App() {
   const [vfs, setVfs] = useState<Record<string, VfsNode>>(() => createInitialVfs());
   const [windows, setWindows] = useState<WindowState[]>([]);
+  const [royalBarDrinkId, setRoyalBarDrinkId] = useState<RoyalBarDrinkId>('rain-killer');
   const [palmBathReadyIds, setPalmBathReadyIds] = useState<Record<string, boolean>>({});
   const [activeWindowId, setActiveWindowId] = useState<string | null>(null);
   const [selectedIconId, setSelectedIconId] = useState<string | null>(null);
@@ -419,10 +435,52 @@ export default function App() {
       setContextMenu(null);
 
       const bp = APP_BLUEPRINTS[appId];
+      const { width: screenW, height: screenH } = getScreenMetrics();
+      const maxW = Math.max(300, screenW - 24);
+      const maxH = Math.max(240, screenH - 52);
+
       if (bp.singleton) {
-        const existing = windows.find((w) => w.appId === appId);
+        const existing = windowsRef.current.find((w) => w.appId === appId);
         if (existing) {
           focusWindow(existing.id);
+          // Re-open right-side drink menu if Royal Hawaii is re-focused without its menu open
+          if (appId === 'royal-hawaii') {
+            const existingMenu = windowsRef.current.find((w) => w.appId === 'royal-hawaii-menu');
+            if (!existingMenu) {
+              const menuBp = APP_BLUEPRINTS['royal-hawaii-menu'];
+              const menuW = Math.min(menuBp.width, maxW);
+              const menuH = Math.min(menuBp.height, maxH);
+              const menuX = Math.min(
+                existing.x + existing.width + 10,
+                Math.max(12, screenW - menuW - 12)
+              );
+              const menuY = Math.min(
+                Math.max(12, existing.y),
+                Math.max(12, screenH - menuH - 40)
+              );
+              zCounterRef.current += 1;
+              const menuId = `win-royal-hawaii-menu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+              const menuWin: WindowState = {
+                id: menuId,
+                appId: 'royal-hawaii-menu',
+                title: menuBp.title,
+                icon: menuBp.icon,
+                x: menuX,
+                y: menuY,
+                width: menuW,
+                height: menuH,
+                minWidth: menuBp.minWidth,
+                minHeight: menuBp.minHeight,
+                isMinimized: false,
+                isMaximized: false,
+                zIndex: zCounterRef.current,
+                resizable: menuBp.resizable,
+                maximizable: menuBp.maximizable,
+                minimizable: menuBp.minimizable,
+              };
+              setWindows((prev) => [...prev, menuWin]);
+            }
+          }
           return;
         }
       }
@@ -431,11 +489,75 @@ export default function App() {
       const step = cascadeOffsetRef.current;
       cascadeOffsetRef.current += 1;
 
-      const { width: screenW, height: screenH } = getScreenMetrics();
-      const maxW = Math.max(300, screenW - 24);
-      const maxH = Math.max(240, screenH - 52);
       const width = Math.min(bp.width, maxW);
       const height = Math.min(bp.height, maxH);
+
+      // Pair Royal Hawaii (left) + Exotic Drinks Menu Popup (right) cleanly side-by-side
+      if (appId === 'royal-hawaii') {
+        const menuBp = APP_BLUEPRINTS['royal-hawaii-menu'];
+        const gap = 10;
+        const menuW = Math.min(menuBp.width, Math.max(276, Math.round(screenW * 0.32)));
+        const pairedMainW = Math.min(bp.width, Math.max(420, screenW - menuW - gap - 28));
+        const pairedMainH = Math.min(bp.height, maxH);
+        const pairedMenuH = Math.min(menuBp.height, maxH);
+        const totalPairW = pairedMainW + gap + menuW;
+        const startX = Math.max(12, Math.round((screenW - totalPairW) / 2));
+        const startY = Math.max(12, Math.round((screenH - 36 - Math.max(pairedMainH, pairedMenuH)) / 2));
+
+        const mainId = `win-royal-hawaii-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const mainZ = zCounterRef.current;
+        const mainWin: WindowState = {
+          id: mainId,
+          appId: 'royal-hawaii',
+          title: bp.title,
+          icon: bp.icon,
+          x: startX,
+          y: startY,
+          width: pairedMainW,
+          height: pairedMainH,
+          minWidth: bp.minWidth,
+          minHeight: bp.minHeight,
+          isMinimized: false,
+          isMaximized: false,
+          zIndex: mainZ,
+          resizable: bp.resizable,
+          maximizable: bp.maximizable,
+          minimizable: bp.minimizable,
+          payload,
+        };
+
+        const existingMenu = windowsRef.current.find((w) => w.appId === 'royal-hawaii-menu');
+        if (existingMenu) {
+          setWindows((prev) => [...prev, mainWin]);
+          setActiveWindowId(mainId);
+          return;
+        }
+
+        zCounterRef.current += 1;
+        const menuId = `win-royal-hawaii-menu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const menuWin: WindowState = {
+          id: menuId,
+          appId: 'royal-hawaii-menu',
+          title: menuBp.title,
+          icon: menuBp.icon,
+          x: Math.min(startX + pairedMainW + gap, Math.max(12, screenW - menuW - 12)),
+          y: startY,
+          width: menuW,
+          height: pairedMenuH,
+          minWidth: menuBp.minWidth,
+          minHeight: menuBp.minHeight,
+          isMinimized: false,
+          isMaximized: false,
+          zIndex: zCounterRef.current,
+          resizable: menuBp.resizable,
+          maximizable: menuBp.maximizable,
+          minimizable: menuBp.minimizable,
+        };
+
+        setWindows((prev) => [...prev, mainWin, menuWin]);
+        setActiveWindowId(mainId);
+        return;
+      }
 
       const isCenteredDialog =
         appId === 'display' ||
@@ -447,14 +569,27 @@ export default function App() {
         appId === 'netstatus' ||
         appId === 'sndvol';
 
-      const slotX = 104 + (step % 4) * 140;
-      const slotY = 28 + (step % 5) * 42;
-      const x = isCenteredDialog
-        ? Math.max(12, Math.round((screenW - width) / 2))
-        : Math.min(Math.max(16, slotX), Math.max(16, screenW - width - 16));
-      const y = isCenteredDialog
-        ? Math.max(12, Math.round((screenH - 28 - height) / 2))
-        : Math.min(Math.max(16, slotY), Math.max(16, screenH - height - 40));
+      let x: number;
+      let y: number;
+      if (appId === 'royal-hawaii-menu') {
+        const hostWin = windowsRef.current.find((w) => w.appId === 'royal-hawaii');
+        if (hostWin) {
+          x = Math.min(hostWin.x + hostWin.width + 10, Math.max(12, screenW - width - 12));
+          y = Math.min(Math.max(12, hostWin.y), Math.max(12, screenH - height - 40));
+        } else {
+          x = Math.max(12, screenW - width - 24);
+          y = Math.max(16, Math.round((screenH - 36 - height) / 2));
+        }
+      } else {
+        const slotX = 104 + (step % 4) * 140;
+        const slotY = 28 + (step % 5) * 42;
+        x = isCenteredDialog
+          ? Math.max(12, Math.round((screenW - width) / 2))
+          : Math.min(Math.max(16, slotX), Math.max(16, screenW - width - 16));
+        y = isCenteredDialog
+          ? Math.max(12, Math.round((screenH - 28 - height) / 2))
+          : Math.min(Math.max(16, slotY), Math.max(16, screenH - height - 40));
+      }
 
       let title = bp.title;
       let icon = bp.icon;
@@ -493,7 +628,7 @@ export default function App() {
       setWindows((prev) => [...prev, newWin]);
       setActiveWindowId(id);
     },
-    [focusWindow, getScreenMetrics, vfs, windows]
+    [focusWindow, getScreenMetrics, vfs]
   );
 
   // Global keyboard shortcuts (Escape, Ctrl+Shift+Esc)
@@ -513,10 +648,15 @@ export default function App() {
   }, [launchApp]);
 
   const closeWindow = useCallback((id: string) => {
-    const remaining = windowsRef.current.filter((w) => w.id !== id);
+    const closing = windowsRef.current.find((w) => w.id === id);
+    const remaining = windowsRef.current.filter((w) => {
+      if (w.id === id) return false;
+      if (closing?.appId === 'royal-hawaii' && w.appId === 'royal-hawaii-menu') return false;
+      return true;
+    });
     setWindows(remaining);
     setActiveWindowId((currActive) => {
-      if (currActive !== id) return currActive;
+      if (currActive !== id && remaining.some((w) => w.id === currActive)) return currActive;
       const visible = remaining.filter((w) => !w.isMinimized);
       if (visible.length === 0) return null;
       return [...visible].sort((a, b) => b.zIndex - a.zIndex)[0].id;
@@ -1297,10 +1437,19 @@ export default function App() {
       case 'royal-hawaii':
         return (
           <RoyalHawaiiApp
+            selectedDrinkId={royalBarDrinkId}
             systemVolume={volume}
             systemMuted={muted}
+            onOpenMenu={() => launchApp('royal-hawaii-menu')}
             onUpdateTitle={(title) => updateWindowMeta(win.id, title)}
             onClose={() => closeWindow(win.id)}
+          />
+        );
+      case 'royal-hawaii-menu':
+        return (
+          <RoyalHawaiiMenuApp
+            selectedDrinkId={royalBarDrinkId}
+            onSelectDrink={(drinkId) => setRoyalBarDrinkId(drinkId)}
           />
         );
       case 'palm-bath':
