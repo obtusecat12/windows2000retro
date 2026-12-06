@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {
   AppId,
@@ -61,16 +61,26 @@ import {
   LocalAreaStatusApp,
   SndVolApp,
 } from './components/apps/TrayDialogsApp';
-import { RoyalHawaiiApp } from './components/apps/RoyalHawaiiApp';
-import { RoyalHawaiiMenuApp } from './components/apps/RoyalHawaiiMenuApp';
 import type { RoyalBarDrinkId } from './core/royalHawaiiBarDrinks';
-import { PalmBathApp } from './components/apps/PalmBathApp';
-import { TikiPoolApp } from './components/apps/TikiPoolApp';
-import {
-  TikiCascadeApp,
-  type CascadeFruitKind,
-  type LandedCascadeFruit,
+import type {
+  CascadeFruitKind,
+  LandedCascadeFruit,
 } from './components/apps/TikiCascadeApp';
+const RoyalHawaiiApp = lazy(() =>
+  import('./components/apps/RoyalHawaiiApp').then((m) => ({ default: m.RoyalHawaiiApp }))
+);
+const RoyalHawaiiMenuApp = lazy(() =>
+  import('./components/apps/RoyalHawaiiMenuApp').then((m) => ({ default: m.RoyalHawaiiMenuApp }))
+);
+const PalmBathApp = lazy(() =>
+  import('./components/apps/PalmBathApp').then((m) => ({ default: m.PalmBathApp }))
+);
+const TikiPoolApp = lazy(() =>
+  import('./components/apps/TikiPoolApp').then((m) => ({ default: m.TikiPoolApp }))
+);
+const TikiCascadeApp = lazy(() =>
+  import('./components/apps/TikiCascadeApp').then((m) => ({ default: m.TikiCascadeApp }))
+);
 import iconPineappleUrl from './assets/images/tiki_cascade/icon_pineapple.png';
 import iconCoconutUrl from './assets/images/tiki_cascade/icon_coconut.png';
 import pineapplePhotoUrl from './assets/images/tiki_cascade/pineapple_photo.webp';
@@ -1923,7 +1933,15 @@ export default function App() {
             onResize={resizeWindow}
             onContextMenuTitlebar={handleWindowSystemContextMenu}
           >
-            {renderWindowBody(win)}
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center bg-[var(--w2k-face)] text-[11px] text-[var(--w2k-window-text)]">
+                  正在启动应用程序...
+                </div>
+              }
+            >
+              {renderWindowBody(win)}
+            </Suspense>
           </WindowFrame>
         ))}
 

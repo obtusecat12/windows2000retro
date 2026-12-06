@@ -108,10 +108,11 @@ const NGT_ENV = {
 
 const LANTERN_LIN = hexToLinear(0xff6414);
 
-let palettesRegistered = false;
-function ensurePalettes() {
-  if (palettesRegistered) return;
-  palettesRegistered = true;
+const registeredPalettes = { day: false, night: false };
+function ensurePalette(mode) {
+  const key = mode === 'night' ? 'night' : 'day';
+  if (registeredPalettes[key]) return;
+  registeredPalettes[key] = true;
   const reg = (name, env, sky, cloud, mtnF, mtnM, grove, gTrunk, wF, wM, wN, wFr, isNight) => {
     const keyMax = env.sun.color.map((c) => c * env.sun.intensity * 1.65);
     const lampMax = LANTERN_LIN.map((c) => c * (isNight ? 2.5 : 0.75));
@@ -136,8 +137,11 @@ function ensurePalettes() {
     if (b.count > 256) throw new Error(`TikiCascade palette ${name} over budget: ${b.count}`);
     registerPalette(name, buildPalette(spec));
   };
-  reg('tiki_day', DAY_ENV, DAY_SKY, DAY_CLOUD, DAY_MTN_FAR, DAY_MTN_MID, DAY_GROVE, DAY_GTRUNK, DAY_W_FAR, DAY_W_MID, DAY_W_NEAR, DAY_W_FRONT, false);
-  reg('tiki_night', NGT_ENV, NGT_SKY, NGT_CLOUD, NGT_MTN_FAR, NGT_MTN_MID, NGT_GROVE, NGT_GTRUNK, NGT_W_FAR, NGT_W_MID, NGT_W_NEAR, NGT_W_FRONT, true);
+  if (key === 'night') {
+    reg('tiki_night', NGT_ENV, NGT_SKY, NGT_CLOUD, NGT_MTN_FAR, NGT_MTN_MID, NGT_GROVE, NGT_GTRUNK, NGT_W_FAR, NGT_W_MID, NGT_W_NEAR, NGT_W_FRONT, true);
+  } else {
+    reg('tiki_day', DAY_ENV, DAY_SKY, DAY_CLOUD, DAY_MTN_FAR, DAY_MTN_MID, DAY_GROVE, DAY_GTRUNK, DAY_W_FAR, DAY_W_MID, DAY_W_NEAR, DAY_W_FRONT, false);
+  }
 }
 
 const LAYERS = [
@@ -1042,31 +1046,108 @@ function bakeLagoonReflections(pb, waterY, maxDepth, waterRamp, zWater, seed, ga
 }
 
 // ---------------------------------------------------------------------------
-// Factory: Create Self-Contained React-Friendly PixelCore Sanctuary Controller
-// ---------------------------------------------------------------------------
-export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
-  const S = setFrame(W, H);
-  ensurePalettes();
-  canvas.width = W;
-  canvas.height = H;
-  const renderer = createRenderer(canvas, { width: W, height: H, autoResize: false });
-  const events = createEvents();
+// Module-level baked scene cache so re-opening Tiki Cascade or toggling Day <-> Night is instant!
+const BAKED_CACHE = { day: null, night: null };
 
+function cloneBakedLayers(layers) {
+  return layers.map((L) => ({
+    ...L,
+    albedo: new Uint8Array(L.albedo),
+    aux: new Uint8Array(L.aux),
+  }));
+}
+
+// Fast 2D canvas fallback in case WebGL2 context creation fails or is lost on low-end GPUs
+function createFallback2DController(canvas, getBakedForMode, initialMode) {
   let mode = initialMode;
   let timeSec = 0;
-  let life = null;
-  let baked = null;
+  let layerCanvases = [];
   let spouts = [];
   let lanterns = [];
-  let palmWarps = [];
-  let waterBands = [];
-  let floatFlowers = [];
   const camera = { x: CAM_CENTER_X, y: 0 };
-  const TMP_P = { x: 0, y: 0 };
 
-  const buildForMode = (nextMode) => {
+  const rebuild = (nextMode) => {
     mode = nextMode;
-    const isNight = mode === 'night';
+    const entry = getBakedForMode(mode);
+    spouts = entry.spouts.map((s) => ({ ...s, boost: 0 }));
+    lanterns = entry.lanterns;
+    layerCanvases = entry.baked.layers.map((L) => {
+      const c = document.createElement('canvas');
+      c.width = L.width;
+      c.height = L.height;
+      const cctx = c.getContext('2d');
+      if (cctx) {
+        const img = cctx.createImageData(L.width, L.height);
+        img.data.set(L.albedo);
+        // Albedo alpha channel in PixelCore stores occ/0; use aux z-byte (0 = empty) for opacity!
+        for (let i = 0; i < L.width * L.height; i++) {
+          img.data[i * 4 + 3] = L.aux[i * 4] > 0 ? 255 : 0;
+        }
+        cctx.putImageData(img, 0, 0);
+      }
+      return { canvas: c, parallax: L.parallax ?? 1 };
+    });
+  };
+  rebuild(initialMode);
+
+  return {
+    getMode: () => mode,
+    getCameraDeltaX: () => camera.x - CAM_CENTER_X,
+    setMode(nextMode) {
+      if (nextMode !== mode) rebuild(nextMode);
+    },
+    boostSpoutAt(vx, vy) {
+      for (const sp of spouts) {
+        const sx = sp.lx - camera.x * sp.parallax;
+        const sy = sp.ly;
+        if (Math.hypot(vx - sx, vy - sy) < 30 * sp.scale) sp.boost = 1.0;
+      }
+    },
+    renderFrame(dt, opts) {
+      const stepDt = Math.min(0.05, Math.max(0.001, dt));
+      timeSec += stepDt;
+      const isNight = mode === 'night';
+      const pMult = opts.parallaxMult ?? 1.0;
+      camera.x = clamp(CAM_CENTER_X + (opts.scrollX * 0.45 + opts.mouseX * 26) * pMult, 4, WORLD_W - W - 4);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.imageSmoothingEnabled = false;
+      ctx.fillStyle = isNight ? '#121933' : '#4ec4d2';
+      ctx.fillRect(0, 0, W, H);
+      for (const lc of layerCanvases) {
+        const dx = -Math.round(camera.x * lc.parallax);
+        ctx.drawImage(lc.canvas, dx, 0);
+      }
+      // Simple live spouts + warm lantern glow in fallback mode
+      for (const sp of spouts) {
+        if (sp.boost > 0) sp.boost = Math.max(0, sp.boost - stepDt * 0.48);
+        const sx = Math.round(sp.lx - camera.x * sp.parallax);
+        const sy = Math.round(sp.ly);
+        const h = Math.max(8, Math.round(sp.splashY - sy));
+        ctx.fillStyle = isNight ? 'rgba(130, 214, 224, 0.85)' : 'rgba(220, 255, 252, 0.92)';
+        ctx.fillRect(sx - 2, sy, 4, h);
+      }
+      for (const ln of lanterns) {
+        const lx = Math.round(ln.lx - camera.x * ln.parallax);
+        const ly = Math.round(ln.ly);
+        ctx.fillStyle = isNight ? 'rgba(255, 168, 64, 0.55)' : 'rgba(255, 196, 96, 0.25)';
+        ctx.fillRect(lx - 4, ly - 4, 8, 8);
+      }
+    },
+    dispose() {},
+  };
+}
+
+export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
+  const S = setFrame(W, H);
+  ensurePalette(initialMode);
+  canvas.width = W;
+  canvas.height = H;
+
+  const getBakedForMode = (targetMode) => {
+    const key = targetMode === 'night' ? 'night' : 'day';
+    if (BAKED_CACHE[key]) return BAKED_CACHE[key];
+    const isNight = key === 'night';
     const skyR   = isNight ? NGT_SKY     : DAY_SKY;
     const cloudR = isNight ? NGT_CLOUD   : DAY_CLOUD;
     const mtnFR  = isNight ? NGT_MTN_FAR : DAY_MTN_FAR;
@@ -1078,13 +1159,13 @@ export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
     const wNear  = isNight ? NGT_W_NEAR  : DAY_W_NEAR;
     const wFront = isNight ? NGT_W_FRONT : DAY_W_FRONT;
 
-    spouts = [];
-    lanterns = [];
-    palmWarps = [];
-    waterBands = [];
-    floatFlowers = [];
+    const spouts = [];
+    const lanterns = [];
+    const palmWarps = [];
+    const waterBands = [];
+    const floatFlowers = [];
 
-    baked = bakeScene({
+    const baked = bakeScene({
       seed: SEED,
       view: [W, H],
       size: [WORLD_W, H],
@@ -1267,16 +1348,62 @@ export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
       ],
     });
 
+    const entry = { baked, spouts, lanterns, palmWarps, waterBands, floatFlowers };
+    BAKED_CACHE[key] = entry;
+    return entry;
+  };
+
+  let renderer = null;
+  try {
+    renderer = createRenderer(canvas, {
+      width: W,
+      height: H,
+      autoResize: false,
+      nopasses: 'gi,shafts',
+      quality: 'low',
+      guard: 0,
+      skyMap: false,
+      profile: false,
+    });
+  } catch (err) {
+    console.warn('[TikiCascade] WebGL2 unavailable, falling back to crisp 2D renderer:', err);
+    return createFallback2DController(canvas, getBakedForMode, initialMode);
+  }
+
+  const events = createEvents();
+  let mode = initialMode;
+  let timeSec = 0;
+  let lifeAccum = 0;
+  let life = null;
+  let spouts = [];
+  let lanterns = [];
+  let palmWarps = [];
+  let waterBands = [];
+  let floatFlowers = [];
+  const camera = { x: CAM_CENTER_X, y: 0 };
+  const TMP_P = { x: 0, y: 0 };
+
+  const buildForMode = (nextMode) => {
+    mode = nextMode;
+    const isNight = mode === 'night';
+    ensurePalette(mode);
+    const cached = getBakedForMode(mode);
+    spouts = cached.spouts.map((s) => ({ ...s, boost: 0 }));
+    lanterns = cached.lanterns;
+    palmWarps = cached.palmWarps;
+    waterBands = cached.waterBands;
+    floatFlowers = cached.floatFlowers;
+
     const env = isNight ? NGT_ENV : DAY_ENV;
     renderer.setEnvironment(env);
     renderer.preloadPalette(env.palette);
-    renderer.setLayers(baked.layers);
+    renderer.setLayers(cloneBakedLayers(cached.baked.layers));
 
     const wind = createWind({ x: S.len(9), gust: S.len(11), seed: SEED, loop: T });
     life = createLife({ wind, events, view: [W, H], seed: SEED, loop: T });
     const breeze = life.add(createField('wind', { amp: S.len(2.1) }));
     for (const pw of palmWarps) {
-      const buf = baked.buffers[pw.layer];
+      const buf = cached.baked.buffers[pw.layer];
       if (!buf) continue;
       life.add(createWarp({ layer: buf, name: pw.layer, x: pw.x, y: pw.y, w: pw.w, h: pw.h, field: breeze, pin: 'bottom', amp: pw.amp }));
     }
@@ -1438,7 +1565,11 @@ export function createTikiCascadePixelCore(canvas, initialMode = 'day') {
       for (const sp of spouts) {
         if (sp.boost > 0) sp.boost = Math.max(0, sp.boost - stepDt * 0.48);
       }
-      if (life) life.update(stepDt, camera);
+      lifeAccum += stepDt;
+      if (life && lifeAccum >= 0.05) {
+        life.update(lifeAccum, camera);
+        lifeAccum = 0;
+      }
 
       const loopNorm = (timeSec % T) / T;
       renderer.begin(camera, timeSec);

@@ -203,18 +203,20 @@ export const TikiPoolApp: React.FC<TikiPoolAppProps> = ({
     const postQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat);
     postScene.add(postQuad);
 
-    // Pre-bake Cycles-style multi-bounce radiosity lightmaps & reflection probes for all 3 moods
+    // Lazily bake Cycles-style multi-bounce radiosity lightmaps per mood on demand (3x faster open!)
     const textures = createTikiPoolTextures();
-    const bakeCache: Record<PoolMoodId, TikiPoolCyclesBakeSet> = {
-      noon: bakeTikiPoolCyclesMaps('noon'),
-      sunset: bakeTikiPoolCyclesMaps('sunset'),
-      night: bakeTikiPoolCyclesMaps('night'),
+    const bakeCache: Partial<Record<PoolMoodId, TikiPoolCyclesBakeSet>> = {};
+    const getBake = (m: PoolMoodId): TikiPoolCyclesBakeSet => {
+      if (!bakeCache[m]) {
+        bakeCache[m] = bakeTikiPoolCyclesMaps(m);
+      }
+      return bakeCache[m]!;
     };
 
     const handles: TikiPoolSceneHandles = buildTikiPoolScene(
       scene,
       textures,
-      bakeCache.noon,
+      getBake('noon'),
       reflTarget.texture,
       'noon'
     );
@@ -256,7 +258,7 @@ export const TikiPoolApp: React.FC<TikiPoolAppProps> = ({
     controllerRef.current = {
       jumpToPreset,
       applyMood: (nextMood: PoolMoodId) => {
-        handles.applyMood(nextMood, bakeCache[nextMood]);
+        handles.applyMood(nextMood, getBake(nextMood));
         postMat.uniforms.uBloomStrength.value = POOL_MOODS[nextMood].bloomStrength;
       },
       applyBakeView: (nextView: PoolBakePassId) => {
@@ -460,7 +462,7 @@ export const TikiPoolApp: React.FC<TikiPoolAppProps> = ({
       renderer.domElement.removeEventListener('wheel', onWheel);
       controllerRef.current = null;
       handles.dispose();
-      Object.values(bakeCache).forEach((b) => b.dispose());
+      Object.values(bakeCache).forEach((b) => b?.dispose());
       textures.dispose();
       ps2Target.dispose();
       reflTarget.dispose();

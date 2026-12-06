@@ -523,10 +523,12 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     const causticTex = bakeGlassCausticTexture();
     const softShadowTex = createSoftShadowTexture();
 
-    const studioEnvMaps: Record<BeachTimeId, THREE.CanvasTexture> = {
-      noon: bakeRetroStudioEnvMap('noon'),
-      sunset: bakeRetroStudioEnvMap('sunset'),
-      torch: bakeRetroStudioEnvMap('torch'),
+    const studioEnvMaps: Partial<Record<BeachTimeId, THREE.CanvasTexture>> = {};
+    const getStudioEnvMap = (m: BeachTimeId): THREE.CanvasTexture => {
+      if (!studioEnvMaps[m]) {
+        studioEnvMaps[m] = bakeRetroStudioEnvMap(m);
+      }
+      return studioEnvMaps[m]!;
     };
 
     const loadCoveProp = (
@@ -583,7 +585,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     };
 
     const tunePs2BakedModel = (model: THREE.Object3D, isBarTable: boolean) => {
-      const curEnv = studioEnvMaps[simRef.current.beachTime];
+      const curEnv = getStudioEnvMap(simRef.current.beachTime);
       model.traverse((object) => {
         if (!(object as THREE.Mesh).isMesh) return;
         const mesh = object as THREE.Mesh;
@@ -981,7 +983,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
     };
 
     const updateBeachLighting = (mood: BeachTimeId) => {
-      const env = studioEnvMaps[mood];
+      const env = getStudioEnvMap(mood);
       envAwareGlassMaterials.forEach((mat) => {
         mat.envMap = env;
         mat.needsUpdate = true;
@@ -1350,7 +1352,7 @@ export const RoyalHawaiiApp: React.FC<RoyalHawaiiAppProps> = ({
       );
       fireGlowTexture.dispose();
       beachFireGlowMat.dispose();
-      Object.values(studioEnvMaps).forEach((t) => t.dispose());
+      Object.values(studioEnvMaps).forEach((t) => t?.dispose());
       causticTex.dispose();
       softShadowTex.dispose();
       sceneHandlesRef.current = null;

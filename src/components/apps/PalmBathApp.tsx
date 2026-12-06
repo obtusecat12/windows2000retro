@@ -344,7 +344,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
       };
     }
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.AgXToneMapping;
     renderer.toneMappingExposure = 1.04;
@@ -362,12 +362,12 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
 
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
     maxAnisoRef.current = maxAniso;
 
     const bootAsync = async () => {
       try {
-        // Phase 1 (0 -> 64%): Genuinely decode & GPU-upload ALL 67 PBR textures before showing a single frame
+        // Phase 1 (0 -> 64%): Decode & upload PBR textures in parallel
         setLoading({
           ready: false,
           progressPct: 4,
@@ -396,7 +396,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         }
         texturesRef.current = textures;
 
-        // Phase 2 (64 -> 86%): Chunked async 12-bounce linear HDR diffuse radiosity + PMREM envMap
+        // Phase 2 (64 -> 86%): Fast 48x48 chunked async 12-bounce linear HDR diffuse radiosity + PMREM
         setLoading({
           ready: false,
           progressPct: 66,
@@ -412,7 +412,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
             tubFlow: 1,
             sinkFlow: 1,
           },
-          96,
+          48,
           (p) => {
             if (disposed || abortCtrl.signal.aborted) return;
             setLoading({
@@ -436,14 +436,13 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
 
         setLoading({
           ready: false,
-          progressPct: 88,
-          stageText: '正在构建中点透视场景、体积雾与早 2000 光学后处理管线...',
+          progressPct: 90,
+          stageText: '正在构建中点透视场景与光学后处理管线...',
           error: null,
         });
-        await new Promise((r) => window.setTimeout(r, 60));
         if (disposed || abortCtrl.signal.aborted) return;
 
-        // Phase 3 (88 -> 100%): Build 3D sanctuary, attach PMREM, build post pipeline, compile & warm up 2 frames
+        // Phase 3 (90 -> 100%): Build 3D sanctuary, attach PMREM, build post pipeline & warm up 1 frame
         const controller = buildPalmBathScene(textures, initialBaked);
         controller.scene.environment = initPmrem.texture;
         controllerRef.current = controller;
@@ -457,7 +456,6 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         const post = createPalmBathPostPipeline(renderer, controller.scene, controller.camera, w, h);
         postRef.current = post;
 
-        // Pre-compile all shaders and render warm-up frames while Win2K loader stays opaque!
         controller.update(0.016, 0.4, runtimeRef.current);
         renderer.compile(controller.scene, controller.camera);
         post.update({
@@ -475,8 +473,8 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
           error: null,
         });
 
-        // Two animation frames of warm-up so the first revealed pixel is 100% settled (zero dark flash)
-        for (let wf = 0; wf < 2; wf++) {
+        // Single warm-up frame so the first revealed pixel is settled immediately
+        for (let wf = 0; wf < 1; wf++) {
           await new Promise<void>((resolve) => {
             window.requestAnimationFrame(() => {
               if (!disposed && postRef.current && controllerRef.current) {

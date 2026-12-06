@@ -664,13 +664,17 @@ export const TikiCascadeApp: React.FC<TikiCascadeAppProps> = ({
       // PASS 1A: PixelCore WebGL2 16/32-bit Deferred-Lit Tiki Cascade Scene
       // =====================================================================
       if (ctrl) {
-        ctrl.renderFrame(dt, {
-          scrollX: sim.scrollX,
-          mouseX: sim.smoothMouseX,
-          mouseY: sim.smoothMouseY,
-          flowMult: cfg.flowMult,
-          parallaxMult: cfg.parallaxMult,
-        });
+        try {
+          ctrl.renderFrame(dt, {
+            scrollX: sim.scrollX,
+            mouseX: sim.smoothMouseX,
+            mouseY: sim.smoothMouseY,
+            flowMult: cfg.flowMult,
+            parallaxMult: cfg.parallaxMult,
+          });
+        } catch (err) {
+          console.error('[TikiCascade] renderFrame error:', err);
+        }
       }
 
       // =====================================================================

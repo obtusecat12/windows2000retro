@@ -453,6 +453,8 @@ function createConfiguredTexture(
   return tex;
 }
 
+const DECODED_PALM_BATH_IMAGES = new Map<string, HTMLImageElement>();
+
 /**
  * Asynchronously fetches, strictly decodes, configures, and optionally pre-uploads
  * ALL 67 Palm Bath PBR textures onto the WebGL2 GPU before returning.
@@ -488,10 +490,14 @@ export async function loadPalmBathTextures(
   };
 
   try {
-    // Phase A: Parallel HTTP fetch + strict async img.decode() across all 67 assets
+    // Phase A: Parallel HTTP fetch + async decode with module-level image cache
     await Promise.all(
       PALM_BATH_TEXTURE_SPECS.map(async (spec) => {
-        const img = await decodeImage(spec.url, spec.filename, signal);
+        let img = DECODED_PALM_BATH_IMAGES.get(spec.url);
+        if (!img) {
+          img = await decodeImage(spec.url, spec.filename, signal);
+          DECODED_PALM_BATH_IMAGES.set(spec.url, img);
+        }
         if (signal?.aborted || failed) return;
         const tex = createConfiguredTexture(img, spec, effectiveMaxAniso);
         created.push(tex);
@@ -503,16 +509,6 @@ export async function loadPalmBathTextures(
 
     if (signal?.aborted) {
       throw createAbortError();
-    }
-
-    // Phase B: Eager GPU texture upload + mipmap generation BEFORE returning (zero frame-1 stall)
-    if (renderer) {
-      for (const spec of PALM_BATH_TEXTURE_SPECS) {
-        if (signal?.aborted) {
-          throw createAbortError();
-        }
-        renderer.initTexture(result[spec.key]);
-      }
     }
 
     return result as PalmBathTextureSet;
