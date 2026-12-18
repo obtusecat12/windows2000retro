@@ -1,0 +1,61 @@
+﻿Texture,Source,Width px,Height px,Palette setting,Method,Strength,SHA-256
+aloha.png,Supplied/aloha.webp,512,512,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,130d1f91e3a4a310465dd8235881bc36375626c199b190d47124b466bda12e42
+bamboo-honey.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,021714668eb32e853f8a580551156dd035ba7cdb961ea8cfda45407d61dd4d53
+bamboo.png,Originals/bamboo.png,512,512,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,52851885d1170f1fe1f5c378e47b3cc7dc828e604fdd1c297f80559cc8f1c3fc
+berry.png,Supplied/berry.webp,256,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,9d40cfdf72deb823b4c45d630e63f6b0ae2e4aae73915fa4e786de724aa9ee64
+brown.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,fafbb2eb8b67dd743602a1e3145cc12e4f58f477f80f2aab0686ecd7582802a7
+cake.png,Originals/cake.png,512,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,b242301d581a7f6843653d6038ae93646a8d2bf49419f38748e2cc0a0c8c0ea9
+cane.png,Originals/cane.png,512,512,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,bd9bec542ff7e541774aa476b01b39a668e197308e597bf107a3c6b9d0a5135c
+char.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,2b62bd9a40c10c62389fb4f2098ba29246a7c931b957290a5edaed723543dc8a
+check.png,Print/check.png,573,1024,80,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,825f92d8f09d7fe14a9dda741d8db087fb1db61fac565ccfb77b00e45d87f47e
+chili.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,eb730c782086daed5d403f65fcb5da0e1ebc6a81a0375c013c020f6c27b55cdb
+coconut.png,R3 package,64,64,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,f2ee31385757fc99fc75bcd1531f8cd64db9f359d420f284970e7fa7bceaece9
+crown.png,Originals/crown.png,512,512,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,42aee1bdd2402ff6b20dc371dd763fb52fa0e5d4ff9785d0597f461c05e0a78d
+dark-wood.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,7cd1248dee151e3994eed63016b88250aa872fdbb6f33b71e7c239cddceb44fe
+drinks.png,Print/drinks.png,1086,1448,RGB,Generated illustration on aged paper,,e9cae8afc46ba616af98027161bd3385896571268709f3e0f67fab9183069a16
+eye.png,Originals/eye.png,256,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,8fa986beff8816ac42e4615532ff6bb25fad69feaecac2bc77a3fe3e721ceea0
+fire.png,Supplied/fire.webp,341,512,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,adcff83c297fc664ad0d1468713ada4e1e2fe4facd9fab33dd4d6b134d080008
+fried.png,Supplied/fried.webp,512,512,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,d09fd3547e47ddc28938f329bd09a181739b1d96d025ebfa85ff0f8c20a7a88c
+fruit.png,Originals/fruit.png,256,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,40a9760f849fd6dc53f529ba5b4a1da57ae48694f46c3d1429a17d8f350fdbff
+glaze.png,Originals/glaze.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,70e6868ebc8db0586687da92f7f97845d8813129eb02b83be5d96b4f4bcb7465
+grape.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,de169c159546cec0880fce08e0d25961e772f6252e1ce07ed9f51ced0b40e4d6
+grill.png,Originals/grill.png,256,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,6a69c1122936bd4e9cee2917e5ed01a7724a287383cc597a2c5c0dde7027f66b
+haupia.png,Supplied/haupia.webp,512,170,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,5dc73a58127e86e4aecc5513280e04f9647277ddc52aa832d29dfd446eefeede
+keylime.png,Supplied/keylime.webp,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,5f46f2dc5155249dbd296e20a5ead6da6529da794ad9599826aac6bb7b265597
+kiwi.png,Originals/kiwi.png,256,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,d785424ebce2b20597d6f908c10eea5551afd854c66a4bfb098136a5fae881c6
+koa-wood.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,fe2a2ce16b77ae43cc5be11b828e4dd81d9dc6214cc66fda4e40635e3c1ba345
+leaf.png,R3 package,128,128,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,ff2fc4e70dc13ca0d800d4b39491f78922d31877f87d570a052f0c58d8229e8d
+leather-caramel.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,abafcba25b3b46270265014a40b972a58e5e648e5103897664a5f5bc8296f829
+leather-cream.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,263f462e656e2d1e3be21a25b4029fef0074ff72a7c6145c15fd3d3a2323c3d0
+leather-jade.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,fbae52275f904dc18666333744a8ec1b4a6288e75e8a1db92643ea1c939f550b
+leather-moss.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,ee8618de8d6f4069554d4846d9d37bb96ee76ec1a6ca9b543efbd4b226fd249d
+leather-red.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,d2a6eedd5db97e949e7003b5031750b516bbfea6da6ad1a9af617e9098b4f61a
+leather-teal.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,2862a241bb460859d113bb557c8fae8436fe26ee4a6b812246e744829ddb813c
+lime.png,Originals/lime.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,069243bc78f870fc0f8d9563a9fac00068653d9c596912157058641056a1f323
+linen.png,R3 package,128,128,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,28085e823ae5fb6a8581af385643901037b08e6d1ea8cdfe16e27f5e734bb629
+mango.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,7197e6eefb998b27552e1f824a8790a94fb205ff61592a6e5e5ab486283fef44
+mat.png,Print/mat.png,1024,1024,80,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,29e173416cfdd4a5891482b697f7d2437c79e8419c3e87c48a996f5fa7f30d17
+number.png,Print/number.png,1024,914,80,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,4cd635989b0633504c1918aadb5818ca08f9cc586768ce392553daa5dfcbfa9d
+panko.png,Originals/panko.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,72a116297de6e804324922ff8e77f97c22e2aa02bc5e1bd564e6ae73d8b51eb6
+papaya.png,Originals/papaya.png,128,256,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,7f16977ecc855d2c4410de414acb8add790600ef640dc2c4cb0fa8c5d405f0d7
+patina-brass.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,22fe0d4226eab2e48566ab16d48ae42a6e36416888e9ecdde5ab2c53e6dbcb04
+pick.png,Print/pick.png,1024,742,80,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,49ac832f16b5d489922689766fd00d4c6fec1191ebc54c15502ba7d57b4b400f
+pilaf.png,Originals/pilaf.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,120da19da9721a2c5dfb62f184d78564eee0300ef5eb55d6e96e84bd03ba1604
+pink.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,306045d8406b8fbbf89446cebc10559a707cac04468aeee220d6cffb17f2e1c7
+pot.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,765edfc9d020610b8d1f971ce0990a28d9663aeb46f8c62c04cb3c0583f0b832
+print.png,Originals/print.png,512,512,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,d99d77b72b7b11b62016455e75ec3d512deff359827b0fdd934a636ef9a93a03
+red.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,2e759ea297f702ad88c038554d036fe48461cf3fbb977b8af29a84c732cc020e
+rice.png,R3 package,128,128,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,62fee1252132458c73797daa411ae9d439315baba5a6c04dd201e1bcda616801
+rind.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,7bda68df821c9b5f0633517878b67a069cfca8a7a3938d24f667e0b30b6a8fdc
+rindstripe.png,Supplied/rindstripe.webp,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,8b412abe4c58c1844166857c88b3926b227b037e7b409c774a7b9f9eac39cf68
+ring.png,Originals/ring.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,3d1cbfcb949c1024891cf621c05ec6b80143fda0d15e2707e38f4e1a88d6d49c
+rose.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,b9087c08b372daac281ea49cf311c40a509dd6685d421f0bb9891937adddf90e
+rubber.png,R3 package,128,128,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,7977f889a780d97fb9bb555cf47dc3c8ad9bee6a9ed33955a8afc8241c5b6235
+shell.png,Originals/shell.png,256,128,56,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,18f8c8bd1462df150edde165bfb15ea4a33de56f52a1f420e6cff702dffa0f67
+sunkissed.png,Supplied/sunkissed.webp,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,e74d0c957d864d01b519869b000b984ef82d5d9fb3406ba3371037f5b37bed7a
+supper.png,Print/supper.png,1086,1448,RGB,Generated illustration on aged paper,,fc19ec879cd1b0f10f7af8e538aa3cb05b2b844a5b969e9fd57d99812379a29f
+walnut-bar.png,R3 package,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,8b16e8078f0092112b8af0c6c0b7185afd8078a750c84e0b224d2701ec08a747
+water.png,Originals/water.png,256,256,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,6f351e91b54836e1df829fc9b7aa295171b8cb877602fa83667026a684cb4043
+white.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,6bf35de22f6b952a4b1f5a901aa78b4106253ac9f54a7ea7e809502f5b5cbe33
+wonton.png,R3 package,128,128,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,55ec70152fd3a147a23737e64779084af5e8db2a3e3b7bc7ebc395c4117dc768
+yellow.png,R3 package,96,96,40,PSX Retro Tools v1.8.0 / Bayer 4x4,1.35,63b39e0587c507ef3e4fc8d93142db994a6373760f38e8a12f765f848b18a186
