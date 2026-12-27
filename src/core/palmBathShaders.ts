@@ -179,7 +179,7 @@ export function createEmeraldLiquidMaterial(opts: EmeraldLiquidOptions): THREE.S
 
         // Ambient atmosphere brightness + soft misty veil right over the water surface
         float atmos = 0.78 + 0.24 * uShutterOpen + 0.14 * uSunBoost;
-        col = mix(vec3(dot(col,vec3(.3,.58,.12))), col,.34)*atmos*.82;
+        col = mix(vec3(dot(col,vec3(.3,.58,.12))), col,mix(.34,.78,uIsSink))*atmos*mix(.82,.92,uIsSink);
         col = mix(col, winCol * 0.92, fresnel * (0.26 + 0.20 * uShutterOpen));
         col += winCol * specWin * 0.52 + vec3(1.0, 0.84, 0.52) * specWarm;
 

@@ -6,11 +6,15 @@ for (const [key, gain, roughness, contrast] of [
   ['stone', 0.36, 0.32, 0.32],
   ['copper', 0.92, 0.33, 0.37],
   ['cane', 1.25, 0.57, 0.25],
+  ['tuft', 1.4, 0.95, 0.13],
+  ['patina', 0.81, 0.48, 0.31],
+  ['kiln', 0.62, 0.21, 0.35],
   ['mural', 0.14, 0.8, 0.06],
 ]) {
   const w = key === 'mural' ? 1152 : 768,
-    h = key === 'mural' ? 384 : w,
+    h = key === 'mural' ? 384 : ['tuft', 'kiln', 'patina'].includes(key) ? w / 2 : w,
     root = 'public/palm/' + key;
+  if (process.argv.length > 2 && !process.argv.slice(2).includes(key)) continue;
   const data = execFileSync('convert', [
     root + '.webp',
     '-resize',

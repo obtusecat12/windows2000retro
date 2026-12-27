@@ -67,7 +67,7 @@ const VintageSanctuaryOpticsShader = {
       float r2 = dot(dc, dc);
 
       // Lateral chromatic aberration of a cheap zoom lens (edges only)
-      vec2 ca = dc * r2 * 0.0026;
+      vec2 ca = dc * r2 * 0.0034;
       vec3 col;
       col.r = texture2D(tDiffuse, vUv + ca).r;
       col.g = src.g;
@@ -101,17 +101,17 @@ const VintageSanctuaryOpticsShader = {
       col = uLift + col * (1.0 - uLift * 0.92);
 
       // Soft natural lens vignette
-      col *= 1.0 - 0.16 * smoothstep(0.08, 0.42, r2);
+      col *= 1.0 - 0.19 * smoothstep(0.08, 0.46, r2);
 
       // CCD micro grain: luma + faint chroma, re-seeded every frame
       vec2 gp = floor(vUv * uRes);
       float seed = fract(uTime * 7.31);
       float gn = hash12(gp + seed * 113.0) + hash12(gp * 1.37 + seed * 71.0) - 1.0;
-      float cr = hash12(gp * 0.71 + seed * 37.0) - 0.5;
-      float cb = hash12(gp * 0.53 + seed * 53.0) - 0.5;
+      float cr = hash12(floor(gp * 0.5) + seed * 37.0) - 0.5;
+      float cb = hash12(floor(gp * 0.5) + seed * 53.0) - 0.5;
       float gAmt = uGrain * (0.65 + 0.7 * (1.0 - l));
       col += vec3(gn) * gAmt;
-      col += vec3(cr, -0.5 * (cr + cb), cb) * gAmt * 0.45;
+      col += vec3(cr, -0.5 * (cr + cb), cb) * gAmt * 0.59;
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -167,8 +167,8 @@ export function createPalmBathPostPipeline(
   const optics = new ShaderPass(VintageSanctuaryOpticsShader);
   composer.addPass(optics);
   optics.uniforms.uRes.value.set(Math.max(1, width * effPr), Math.max(1, height * effPr));
-  optics.uniforms.uSoft.value = 0.26;
-  optics.uniforms.uGrain.value = 0.024;
+  optics.uniforms.uSoft.value = 0.43;
+  optics.uniforms.uGrain.value = 0.029;
 
   let sunCurr = 0;
 

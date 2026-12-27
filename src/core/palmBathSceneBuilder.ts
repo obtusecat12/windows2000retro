@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { fitWindow, fitVanity, type Fittings } from './palmFittings';
-import bathmatGlbUrl from '../assets/models/palm_bath_bathmat.glb?url';
-import planterGlbUrl from '../assets/models/palm_bath_planter.glb?url';
+import { floorMat, planter, weatherSeams } from './palmSurfaces';
+
 import clutterGlbUrl from '../assets/models/palm_bath_clutter.glb?url';
 import {
   BATH_ROOM_DIMS,
@@ -37,6 +37,7 @@ export type PalmBathInteractiveId =
 export type PalmBathCameraPreset =
   | 'default'
   | 'tub-water'
+  | 'floor'
   | 'counter'
   | 'vanity-sink'
   | 'caddy-ducky'
@@ -584,72 +585,14 @@ function buildFaucetFoliageDrape(
  * Builds the sculptural 3D Monstera Deliciosa ("龟背竹") on the left side in a glazed ceramic planter.
  */
 function buildMonsteraPlant(
-  mats: PalmBathMaterialLibrary,
+  mats: PalmBathMaterialLibrary, fittings: Fittings, textures: PalmBathTextureSet,
 ): { group: THREE.Group; foliageGroup: THREE.Group } {
   const group = new THREE.Group();
 
-  // Blender 4.2.23 LTS wheel-thrown handmade ceramic planter + 3D dripping glaze collar + saucer + bumpy soil & pebbles!
-  const potMat = mats.pbr('planter', {
-    normalStrength: 1.15,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.44,
-    envMapIntensity: 0.42,
-
-    vertexColors: true,
-  });
-  const glazeDripMat = mats.pbr('shellSink', {
-    color: 0x9acbc0,
-    normalStrength: 0.65,
-    clearcoat: 0.44,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 0.66,
-
-    vertexColors: true,
-  });
-  const soilMat = mats.pbr('soil', {
-    roughness: 0.94,
-    metalness: 0.0,
-    normalStrength: 1.25,
-
-    vertexColors: true,
-  });
-  const pebbleMat = mats.plain(
-    { color: 0x5c645e, roughness: 0.48, metalness: 0.02, envMapIntensity: 0.48, vertexColors: true },
-    0.52,
-  );
-
-  const planterLoader = new GLTFLoader();
-  planterLoader.load(
-    planterGlbUrl,
-    (gltf) => {
-      const root = gltf.scene;
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        const n = obj.name.toLowerCase();
-        if (n.includes('glaze')) {
-          obj.material = glazeDripMat;
-        } else if (n.includes('soil')) {
-          obj.material = soilMat;
-        } else if (n.includes('pebble')) {
-          obj.material = pebbleMat;
-        } else {
-          obj.material = potMat;
-        }
-      });
-      group.add(root);
-      ensureLightmapUvChannel(root);
-    },
-    undefined,
-    (err) => {
-      console.warn('[PalmBath] Failed to load Blender ceramic planter GLB:', err);
-    },
-  );
-
+  planter(group,fittings,textures);
   // 16 curved 3D fenestrated Monstera leaves arching gracefully out in all directions!
   const foliageGroup = new THREE.Group();
-  foliageGroup.position.y = 0.45;
+  foliageGroup.position.y = 0.401;
   group.add(foliageGroup);
 
   const stemMat = mats.plain(
@@ -948,6 +891,7 @@ export function buildPalmBathScene(
   const rfFarMat = createRainforestLayerMaterial(textures.rainforestFar, 0.005, true);
   rainforestMats.push(rfFarMat);
   const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 4.5, 8, 6), rfFarMat);
+  rfFar.userData.surface='garden';
   rfFar.position.set(0, winCy + 0.10, -5.75);
   scene.add(rfFar);
 
@@ -965,9 +909,9 @@ export function buildPalmBathScene(
     opacity: number;
     seed: number;
   }> = [
-    { z: -3.36, w: 4.5, h: 2.9, cols: 44.0, speed: 3.15, slant: 0.14, opacity: 0.23, seed: 11.3 },
-    { z: -3.98, w: 5.8, h: 3.4, cols: 72.0, speed: 2.45, slant: 0.12, opacity: 0.17, seed: 37.7 },
-    { z: -4.72, w: 7.4, h: 4.2, cols: 104.0, speed: 1.85, slant: 0.10, opacity: 0.11, seed: 73.1 },
+    { z: -3.36, w: 4.5, h: 2.9, cols: 44.0, speed: 3.15, slant: 0.14, opacity: 0.31, seed: 11.3 },
+    { z: -3.98, w: 5.8, h: 3.4, cols: 72.0, speed: 2.45, slant: 0.12, opacity: 0.19, seed: 37.7 },
+    { z: -4.72, w: 7.4, h: 4.2, cols: 104.0, speed: 1.85, slant: 0.10, opacity: 0.14, seed: 73.1 },
   ];
 
   for (const rl of rainLayerSpecs) {
@@ -1011,7 +955,7 @@ export function buildPalmBathScene(
         void main() {
           // Wind-slanted raindrop coordinate space
           vec2 uv = vUv;
-          uv.x += (1.0 - uv.y) * uSlant;
+          uv.x += (1.0 - uv.y) * uSlant * (.53 + .16*sin(uTime*.54+uSeed));
 
           float colId = floor(uv.x * uCols);
           float colX = fract(uv.x * uCols);
@@ -1030,7 +974,7 @@ export function buildPalmBathScene(
 
           // Soft tapered horizontal core + motion-blurred vertical droplet tail
           float centerX = 0.25 + 0.50 * hash11(colId * 5.7 + cellId * 11.3);
-          float dx = abs(colX - centerX) * 22.5;
+          float dx = abs(colX - centerX) * mix(18.0,34.0,rnd1);
           float coreX = exp(-dx * dx);
 
           // Bright droplet head near bottom of cell (cellY ~ 0.15), wispy fading tail upward
@@ -1046,7 +990,7 @@ export function buildPalmBathScene(
 
           // Silver-emerald rainforest backlit raindrop tint
           vec3 col = mix(vec3(0.74, 0.90, 0.88), vec3(0.96, 1.0, 0.99), sparkle);
-          gl_FragColor = vec4(col * alpha, alpha);
+          gl_FragColor = vec4(col * (.48+.52*rnd2), alpha*.59);
         }
       `,
     });
@@ -1083,7 +1027,7 @@ export function buildPalmBathScene(
         uSunBoost: { value: 0 },
         uDriftA: { value: ml.driftA },
         uDriftB: { value: ml.driftB },
-        uOpacity: { value: ml.opacity*.29 },
+        uOpacity: { value: ml.opacity*.45 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -1106,8 +1050,8 @@ export function buildPalmBathScene(
           vec2 uvB = vec2(fract(vUv.x * 1.65 + uTime * uDriftB + 0.37), clamp(vUv.y * 0.92 + 0.04, 0.0, 1.0));
           vec4 sA = texture2D(uMistMap, uvA);
           vec4 sB = texture2D(uMistMap, uvB);
-          float dA = max(sA.a, (sA.r + sA.g + sA.b) * 0.333);
-          float dB = max(sB.a, (sB.r + sB.g + sB.b) * 0.333);
+          float dA = sA.a*sA.r;
+          float dB = sB.a*sB.r;
           float density = dA * 0.62 + dB * 0.48;
 
           // Soft valley fog profile: thicker near lower canopy, wispy feathering at top & sides
@@ -1238,6 +1182,7 @@ export function buildPalmBathScene(
   });
   const tubWater = new THREE.Mesh(tubWaterGeo, tubWaterMat);
   tubWater.rotation.x = -Math.PI / 2;
+  tubWater.userData.surface='pool';
   tubWater.position.set(0, BATH_ROOM_DIMS.tubWaterY, 0);
   tubGroup.add(tubWater);
 
@@ -1269,6 +1214,7 @@ export function buildPalmBathScene(
     new THREE.CylinderGeometry(0.011, 0.018, tubStreamH, 12, 10, true),
     tubStreamMat,
   );
+  tubStream.userData.surface='stream';
   tubStream.position.set(
     tubSpoutWorldLocal.x,
     BATH_ROOM_DIMS.tubWaterY - 0.01 + tubStreamH * 0.5,
@@ -1291,6 +1237,7 @@ export function buildPalmBathScene(
       const ang = (k / 6) * Math.PI * 2;
       const rad = k === 0 ? 0 : 0.032;
       const thread = new THREE.Mesh(threadGeo, showerStreamMat);
+      thread.userData.surface='stream';
       thread.position.set(
         shPos.x + Math.cos(ang) * rad,
         BATH_ROOM_DIMS.tubWaterY + shH * 0.5,
@@ -1365,50 +1312,15 @@ export function buildPalmBathScene(
   });
 
   // ==================== 5. LEFT SCULPTURAL 3D MONSTERA DELICIOSA ("左边的龟背竹", INTERACTIVE) ====================
-  const { group: monsteraGroup, foliageGroup: monsteraFoliage } = buildMonsteraPlant(mats);
+  const { group: monsteraGroup, foliageGroup: monsteraFoliage } = buildMonsteraPlant(mats,fittings,textures);
   monsteraGroup.position.set(BATH_ROOM_DIMS.monsteraX, 0, BATH_ROOM_DIMS.monsteraZ);
   scene.add(monsteraGroup);
 
   const vanity=fitVanity(scene,fittings,textures,contactAoTex);
   const sinkFaucetInteract=vanity.tap, sconceInteractGroup=vanity.sconce;
 
-  // Existing Blender bath mat and floor props.
-  const rugMat = mats.pbr('rug', {
-    color: 0xe4ddd0,
-    normalStrength: 1.35,
-    clearcoat: 0.0,
-    sheen: 0.36,
-    sheenRoughness: 0.92,
-    sheenColor: new THREE.Color(0xf0eadc),
-    envMapIntensity: 0.24,
-
-    vertexColors: true,
-  });
-  const rugFringeMat = mats.plain(
-    { color: 0xd8d0c0, roughness: 0.92, metalness: 0.0, vertexColors: true },
-    0.62,
-  );
-  const rugLoader = new GLTFLoader();
-  rugLoader.load(
-    bathmatGlbUrl,
-    (gltf) => {
-      const root = gltf.scene;
-      root.position.set(BATH_ROOM_DIMS.tubCenterX + 0.04, 0.002, BATH_ROOM_DIMS.tubCenterZ + 0.84);
-      root.rotation.y = 0.035; // slight natural non-CAD lived-in angle!
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        obj.material = obj.name.toLowerCase().includes('fringe') ? rugFringeMat : rugMat;
-      });
-      scene.add(root);
-      ensureLightmapUvChannel(root);
-    },
-    undefined,
-    (err) => {
-      console.warn('[PalmBath] Failed to load Blender bath rug GLB:', err);
-    },
-  );
+  floorMat(scene,fittings);
+  weatherSeams(scene,textures);
 
   // Blender 4.2 Grounded Lived-in Floor Clutter (askew vintage bath slippers, weathered wooden bath stool,
   // casually draped damp linen towel, hammered brass dipper bowl, volcanic pumice foot-stone & curled fallen leaves!)
@@ -1505,6 +1417,7 @@ export function buildPalmBathScene(
     if (opacity !== 0.42) m.opacity = opacity;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size[0], size[1]), m);
     mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.userData.surface='dirt';
     mesh.rotation.set(rot[0], rot[1], rot[2]);
     mesh.renderOrder = 1;
     scene.add(mesh);
@@ -1547,6 +1460,7 @@ export function buildPalmBathScene(
     puddle.rotation.z = rot;
     puddle.scale.set(rx, rz, 1);
     puddle.position.set(px, 0.0032, pz);
+    puddle.userData.surface='wet';
     scene.add(puddle);
   }
 
@@ -1669,6 +1583,7 @@ export function buildPalmBathScene(
     default: { pos: [-.33, 1.56, 3.27], look: [.16, 1.01, -1.36], fov: 45 },
     'tub-water': { pos: [-0.25, 1.24, 0.72], look: [-0.24, 0.60, -0.66], fov: 42 },
     'vanity-sink': { pos: [.28, 1.55, .67], look: [1.89, 1.165, -.115], fov: 50 },
+    'floor': {pos:[-.39,1.36,1.72],look:[-.655,.25,-.11],fov:47},
     'counter': { pos: [1.04, 1.401, .354], look: [1.839, .986, -.185], fov: 45 },
     'caddy-ducky': { pos: [-0.04, 1.18, 0.42], look: [0.02, 0.68, -0.66], fov: 36 },
     'brass-faucet': { pos: [-0.28, 1.32, 0.56], look: [-1.02, 1.05, -0.72], fov: 38 },
@@ -1676,7 +1591,9 @@ export function buildPalmBathScene(
     'window-rainforest': { pos: [0.0, 1.72, 1.40], look: [0.0, 1.72, -2.40], fov: 42 },
   };
 
+  let metering: PalmBathCameraPreset = 'default';
   const setCameraPreset = (preset: PalmBathCameraPreset) => {
+    metering = preset;
     const cfg = CAMERA_PRESETS[preset] ?? CAMERA_PRESETS.default;
     camera.fov = cfg.fov;
     camera.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
@@ -1706,7 +1623,7 @@ export function buildPalmBathScene(
     const safeDt = Math.min(0.12, Math.max(0.008, dt));
     const lerpSpeed = Math.min(1, safeDt * 9.0);
 
-    shutterOpenCurr=windowRig.update(safeDt,elapsed,state.shutterOpenTarget);
+    shutterOpenCurr=windowRig.update(safeDt,elapsed,state.shutterOpenTarget,sunBoostCurr);
     const sunTarget = state.atmosphere === 'sunny' ? 1.0 : 0.0;
     sunBoostCurr += (sunTarget - sunBoostCurr) * Math.min(1, safeDt * 7.5);
     tubFlowCurr += ((state.tubFlowOn ? 1.0 : 0.0) - tubFlowCurr) * lerpSpeed;
@@ -1715,8 +1632,11 @@ export function buildPalmBathScene(
 
     windowSunLight.intensity=(3.5+3.8*sunBoostCurr)*(.14+.86*shutterOpenCurr);
     windowSunLight.color.set(0xd4e8ff).lerp(new THREE.Color(0xffebc5),sunBoostCurr);
-    hemiLight.intensity=.52+1.07*shutterOpenCurr+.16*sunBoostCurr;
-    flash.intensity=camera.position.x>.35?2.20:camera.position.z>3?8.7+2.1*shutterOpenCurr:1.28;
+    hemiLight.intensity=.69+.90*shutterOpenCurr+.16*sunBoostCurr;
+    // Meter for the slats after the exterior light is blocked.
+    flash.intensity = metering === 'window-rainforest'
+      ? 1.82 + 14.5 * (1 - shutterOpenCurr)
+      : camera.position.x > .35 ? 2.20 : camera.position.z > 3 ? 10.6 + 1.1 * shutterOpenCurr : 1.82;
 
     // Flickering warm spa candle on the wooden bath caddy & interactive brass sconce
     const candleFlicker = state.candleOn
@@ -1813,7 +1733,7 @@ export function buildPalmBathScene(
         }
       }
     });
-    vanity.update(sinkFlowCurr,elapsed,sconceActive);
+    vanity.update(sinkFlowCurr,elapsed,sconceActive,shutterOpenCurr,sunBoostCurr);
   };
 
   const dispose = () => {

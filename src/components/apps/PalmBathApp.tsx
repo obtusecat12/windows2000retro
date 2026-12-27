@@ -562,8 +562,8 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
           giInspect: runtimeRef.current.giInspect,
           hovered: runtimeRef.current.hoveredId,
           hoveredId: runtimeRef.current.hoveredId,
-          loadedTextures: texturesRef.current ? PALM_BATH_TEXTURE_COUNT + (controllerRef.current ? 15 : 0) : 0,
-          textures: PALM_BATH_TEXTURE_COUNT + 15,
+          loadedTextures: texturesRef.current ? PALM_BATH_TEXTURE_COUNT + (controllerRef.current ? 24 : 0) : 0,
+          textures: PALM_BATH_TEXTURE_COUNT + 24,
           bounces: 0,
           drawCalls: r?.info.render.calls ?? 0,
           triangles: r?.info.render.triangles ?? 0,
@@ -854,7 +854,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 <span>原始画面 (关闭镜头效果)</span>
               </button>
               <hr />
-              {([['default','浴室全景'],['vanity-sink','铜盆洗手台'],['counter','台面特写'],['window-rainforest','百叶窗'],['tub-water','浴缸']] as const).map(([key,label])=>(
+              {([['default','浴室全景'],['vanity-sink','铜盆洗手台'],['counter','台面特写'],['window-rainforest','百叶窗'],['tub-water','浴缸'],['floor','浴毯与花盆']] as const).map(([key,label])=>(
                 <button key={key} type="button" className="w-full text-left pl-7 py-1 hover:bg-[#0A246A] hover:text-white"
                   onClick={()=>{controllerRef.current?.setCameraPreset(key);setOpenMenu(null)}}>{label}</button>
               ))}

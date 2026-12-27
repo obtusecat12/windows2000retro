@@ -3,19 +3,22 @@ import * as T from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { PalmBathTextureSet } from './palmBathTextures';
-import { createWaterStreamMaterial } from './palmBathShaders';
+import { createEmeraldLiquidMaterial, createWaterStreamMaterial } from './palmBathShaders';
+
+// Shared by the offline exporter so deferred props finish before traversal.
+export const sceneManager = new GLTFLoader().manager;
 
 export async function loadFittings() {
   const loader = new T.TextureLoader();
   const maps = new Map<string, T.Texture>();
-  const keys = ['koa', 'stone', 'copper', 'cane', 'mural'];
+  const keys = ['koa', 'stone', 'copper', 'cane', 'mural', 'patina', 'tuft', 'kiln'];
   const [asset] = await Promise.all([
     new GLTFLoader().loadAsync('/palm/vanity.glb'),
     ...keys.flatMap((key) =>
       ['', '-normal', '-rough'].map(async (suffix) => {
         const tex = await loader.loadAsync('/palm/' + key + suffix + '.webp');
         if (!suffix) tex.colorSpace = T.SRGBColorSpace;
-        tex.flipY = key === 'mural';
+        tex.flipY = ['mural', 'patina', 'tuft', 'kiln'].includes(key);
         tex.anisotropy = 4;
         tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping;
         maps.set(key + suffix, tex);
@@ -117,35 +120,32 @@ export function fitVanity(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
   const stream = new T.Mesh(new T.CylinderGeometry(0.0048, 0.0036, 0.205, 12), streamMat);
   stream.position.set(0, 0.977, 0.376);
   vanity.add(stream);
-  const water = new T.Mesh(
-    new T.CircleGeometry(0.2, 72),
-    new T.MeshPhysicalMaterial({
-      color: 0xb9c7ad,
-      roughness: 0.115,
-      transparent: true,
-      opacity: 0.22,
-      metalness: 0.38,
-      depthWrite: false,
-    }),
-  );
-  water.position.set(0, 0.896, 0.421);
-  water.rotation.x = -Math.PI / 2;
-  water.scale.y = 0.87;
-  tap.add(water);
-  const ripples = Array.from({ length: 3 }, () => {
-    const ring = new T.Mesh(
-      new T.RingGeometry(0.96, 1, 56),
-      new T.MeshBasicMaterial({
-        color: 0xfff9e7,
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(0, 0.897, 0.376);
-    vanity.add(ring);
-    return ring;
+  stream.userData.surface = 'stream';
+  // Restore the original emerald shader on a tessellated oval matching the
+  // copper bowl cross-section. The drain stays plugged when flow stops.
+  const basinSurface = new T.PlaneGeometry(0.452, 0.394, 54, 46);
+  const { position: vp, uv } = basinSurface.attributes;
+  for (let i = 0; i < vp.count; i++) {
+    const a = uv.getX(i) * 2 - 1,
+      b = uv.getY(i) * 2 - 1;
+    const x = a * Math.sqrt(1 - b * b * 0.5),
+      y = b * Math.sqrt(1 - a * a * 0.5);
+    vp.setXYZ(i, 0.226 * x, 0.197 * y, 0.002 * Math.pow(x * x + y * y, 16));
+    uv.setXY(i, 0.5 + x * 0.5, 0.5 + y * 0.5);
+  }
+  basinSurface.computeVertexNormals();
+  const liquid = createEmeraldLiquidMaterial({
+    isSink: true,
+    swirlTex: t.waterEmeraldSwirl,
+    pourUV: [0.5, 0.614],
   });
+  const water = new T.Mesh(basinSurface, liquid);
+  water.position.set(0, 0.942, 0.421);
+  water.rotation.x = -Math.PI / 2;
+  water.userData.surface = 'pool';
+  tap.add(water);
+  stream.scale.y = 0.69;
+  stream.position.y = 1.009;
   const lights = [-1, 1].map((sign) => {
     const light = new T.SpotLight(0xffd9a2, 1.1, 3.4, 1.33, 0.65, 2);
     light.position.set(sign * 0.61, 1.584, 0.186);
@@ -159,17 +159,17 @@ export function fitVanity(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
     vanity.add(light, light.target);
     return light;
   });
-  function update(flow: number, time: number, on: boolean) {
-    ripples.forEach((ring, i) => {
-      const phase = (time * 1.55 + i / 3) % 1;
-      ring.scale.setScalar(0.004 + 0.103 * phase);
-      ring.material.opacity = 0.28 * flow * (1 - phase) ** 2;
-    });
+  function update(flow: number, time: number, on: boolean, open: number, sun: number) {
+    const u = liquid.uniforms;
+    u.uTime.value = time;
+    u.uFlow.value = flow;
+    u.uShutterOpen.value = open;
+    u.uSunBoost.value = sun;
+    u.uCandleGlow.value = on ? 1 : 0;
     stream.visible = flow > 0.025;
     streamMat.uniforms.uTime.value = time;
     streamMat.uniforms.uFlow.value = flow;
-    water.visible = flow > 0.01;
-    water.material.opacity = flow * (0.17 + 0.018 * Math.sin(time * 8));
+
     for (const light of lights) light.intensity = on ? 1.075 : 0;
     sconce.children.forEach((c) => {
       const m = (c as T.Mesh).material as T.MeshStandardMaterial;
@@ -212,7 +212,7 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
   const hit = new T.Mesh(new T.PlaneGeometry(2.43, 1.72), new T.MeshBasicMaterial({ visible: false }));
   hit.position.set(0, 1.76, -1.99);
   frame.add(hit);
-  const koa = new T.MeshStandardMaterial({ ...fittings.surface('koa'), color: 0xdac4ab });
+  const koa = new T.MeshStandardMaterial({ ...fittings.surface('patina'), color: 0xfff3de });
   const box = (
     p: T.Group,
     w: number,
@@ -223,7 +223,12 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
     z: number,
     mat: T.Material = koa,
   ) => {
-    const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+    const geometry = new RoundedBoxGeometry(w, h, d, 2, Math.min(0.006, 0.16 * Math.min(w, h, d)));
+    if (h > w && mat === koa) {
+      const uv = geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), uv.getX(i) * 0.32);
+    }
+    const mesh = new T.Mesh(geometry, mat);
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
     p.add(mesh);
@@ -234,6 +239,14 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
     box(frame, 2.69, 0.101, 0.19, 0, 1.76 + sign * 0.925, -1.89);
   }
   box(frame, 2.78, 0.062, 0.268, 0, 0.857, -1.81);
+  const glass = condensation(frame, t);
+  const grime = new T.MeshStandardMaterial({ roughness: 0.85, color: 0x35271d });
+  const pinMat = new T.MeshStandardMaterial({ metalness: 0.79, roughness: 0.41, color: 0xab8156 });
+  for (const sign of [-1, 1]) {
+    box(frame, 0.021, 1.86, 0.031, sign * 1.218, 1.76, -1.849, grime);
+    box(frame, 0.017, 1.89, 0.025, sign * 1.306, 1.76, -1.796);
+    box(frame, 2.57, 0.018, 0.021, 0, 1.76 + sign * 0.881, -1.783);
+  }
   const panes = [-1, 1].map((sign) => {
     const pivot = new T.Group();
     frame.add(pivot);
@@ -275,14 +288,32 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
     for (let i = 0; i < 22; i++) {
       const y = (i - 10.5) * 0.071;
       const slat = new T.Mesh(boards[i % boards.length], bladeMat);
-      slat.position.set(c, y, 0);
+      slat.rotation.z = 0.0018 * Math.sin(i * 39 + sign);
+      slat.position.set(c, y, 0.002 * Math.sin(i * 2.6));
       slat.receiveShadow = slat.castShadow = true;
       pivot.add(slat);
       slats.push(slat);
     }
     const bar = box(pivot, 0.015, 1.5, 0.014, c, 0, 0.052, bronze);
     const latch = box(pivot, 0.024, 0.123, 0.03, 1.9 * c, -0.25, 0.061, bronze);
-    for (const y of [-0.69, 0, 0.69]) box(pivot, 0.032, 0.119, 0.042, 0, y, 0.033, bronze);
+    for (const y of [-0.69, 0, 0.69]) {
+      box(pivot, 0.051, 0.119, 0.008, -sign * 0.035, y, 0.042, bronze);
+      const pin = new T.Mesh(new T.CylinderGeometry(0.011, 0.011, 0.13, 16), pinMat);
+      pin.position.set(0, y, 0.04);
+      pivot.add(pin);
+      for (const offset of [-0.041, 0.041]) {
+        const screw = new T.Mesh(new T.CylinderGeometry(0.0055, 0.0055, 0.005, 10), pinMat);
+        screw.position.set(-sign * 0.036, y + offset, 0.0471);
+        screw.rotation.x = Math.PI / 2;
+        pivot.add(screw);
+        const slot = box(pivot, 0.008, 0.0016, 0.001, -sign * 0.036, y + offset, 0.0497, grime);
+        slot.rotation.z = y * 21 + offset * 8;
+      }
+    }
+    for (const edge of [-1, 1]) {
+      box(pivot, 0.011, 1.565, 0.019, c + edge * 0.541, 0, 0.04);
+      box(pivot, 1.074, 0.012, 0.018, c, edge * 0.787, 0.04);
+    }
     return { pivot, sign, slats, latch, bar, hinge: new LeafHinge() };
   });
   // Bend the textured leaf surface at the midrib. Vines occupy the gap
@@ -325,7 +356,7 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
     scene.add(mesh);
     return { mesh, lean, s, near, bend: 0, speed: 0 };
   });
-  function update(dt: number, time: number, target: number) {
+  function update(dt: number, time: number, target: number, sun: number) {
     let mean = 0;
     for (const { pivot, sign, hinge, slats, latch, bar } of panes) {
       hinge.advance(dt, target, sign < 0 ? 52 : 44);
@@ -356,6 +387,9 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
       if (near) mesh.position.x = s * (1.42 + f.bend * 0.41);
       mesh.rotation.z = lean - s * f.bend + 0.031 * Math.sin(1.4 * time + mesh.position.x * 3);
     }
+    glass.uniforms.clock.value = time;
+    glass.uniforms.rain.value = 1 - sun;
+    glass.uniforms.opening.value = mean;
     return mean;
   }
   return { frame, update };
@@ -400,4 +434,80 @@ function addSillRadio(scene: T.Scene, metal: T.Material) {
   add(new T.TubeGeometry(handle, 32, 0.007, 8, false), trim, 0, 0, 0);
   const aerial = add(new T.CylinderGeometry(0.0014, 0.0026, 0.27, 8), metal, 0.127, 0.264, -0.029);
   aerial.rotation.z = -0.21;
+}
+
+// An inner pane remains in its rebate when the exterior shutters swing.
+// Roughness changes with the original window condensation mask. Running
+// beads clear a narrow path through the film while stationary drops remain.
+function condensation(frame: T.Group, t: PalmBathTextureSet) {
+  const uniforms = {
+    clock: { value: 0 },
+    rain: { value: 1 },
+    opening: { value: 1 },
+    condensate: { value: t.windowFog },
+  };
+  const mat = new T.MeshPhysicalMaterial({
+    transmission: 0.92,
+    thickness: 0.005,
+    ior: 1.49,
+    color: 0xe9f4ee,
+    roughness: 0.16,
+  });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader =
+      'varying vec2 paneUV;\n' +
+      shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\npaneUV=uv;');
+    shader.fragmentShader =
+      `
+      varying vec2 paneUV;
+      uniform float clock, rain, opening;
+      uniform sampler2D condensate;
+      vec3 moisture(vec2 p,vec2 cells,float movement){
+        vec2 q=p*cells;
+        float lane=fract(sin(dot(vec2(floor(q.x),57.2),vec2(79.17,13.38)))*1139.49);
+        q.y+=lane*13.+movement*(clock*(.13+lane*.17)+.045*sin(clock*2.+8.*lane));
+        vec2 cell=floor(q);
+        float n=fract(sin(dot(cell,vec2(51.24,71.13)))*3247.16);
+        vec2 d=fract(q)-vec2(.26+.48*lane+.033*sin(p.y*44.+n),.28+n*.34);
+        d.x+=.12*sin(q.y*4.)*(1.-movement);
+        vec2 b=d*vec2(1.,movement>.1?3.3:1.);
+        float bead=1.-smoothstep(.033,.046+.065*n,length(b));
+        float trail=exp(-1200.*d.x*d.x)*smoothstep(0.,.04,d.y)*(1.-smoothstep(.09,.34,d.y))*movement;
+        return vec3(b*bead*5.,bead+trail*.86)*smoothstep(.42,.81,n);
+      }
+    ` +
+      shader.fragmentShader
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+        #include <roughnessmap_fragment>
+        vec3 drops=moisture(paneUV,vec2(164.,118.),0.)*.58+moisture(paneUV,vec2(56.,9.),1.)*rain;
+        float edge=1.-smoothstep(.0,.192,min(min(paneUV.x,1.-paneUV.x),min(paneUV.y,1.-paneUV.y)));
+        float wetness=texture2D(condensate,paneUV).a;
+        float fogFilm=clamp((.32*wetness*wetness+.43*edge)*(.46+.54*rain)*(.75+.25*opening)-drops.z,0.,1.);
+        roughnessFactor=.02+fogFilm*.32;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.8,.87,.84),fogFilm);
+    `,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+        #include <normal_fragment_maps>
+        normal=normalize(normal+vec3(drops.xy,0.));
+    `,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+        outgoingLight=mix(outgoingLight,vec3(.54,.63,.62),fogFilm*.29);
+        #include <opaque_fragment>
+    `,
+        );
+  };
+  const pane = new T.Mesh(new T.PlaneGeometry(2.45, 1.754), mat);
+  pane.position.set(0, 1.76, -1.855);
+  pane.userData.surface = 'pane';
+  frame.parent!.add(pane);
+  return { uniforms };
 }
