@@ -20,7 +20,7 @@ import ceramicPlanterUrl from '../assets/images/palm_bath/bath_ceramic_planter.w
 import duckyAlbedoUrl from '../assets/images/palm_bath/bath_ducky_albedo.webp';
 import waterEmeraldSwirlUrl from '../assets/images/palm_bath/bath_water_emerald_swirl.webp';
 import steamWispyUrl from '../assets/images/palm_bath/bath_steam_wispy.webp';
-import rainforestFarUrl from '../assets/images/palm_bath/bath_rainforest_far.webp';
+const rainforestFarUrl = '/palm/grotto.webp';
 import rainforestMidUrl from '../assets/images/palm_bath/bath_rainforest_mid.webp';
 import rainforestNearUrl from '../assets/images/palm_bath/bath_rainforest_near.webp';
 
@@ -235,7 +235,7 @@ export const PALM_BATH_TEXTURE_SPECS: readonly PalmBathTextureSpec[] = [
   { key: 'duckyAlbedo', url: duckyAlbedoUrl, filename: 'bath_ducky_albedo.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: false, label: '经典橡皮小黄鸭' },
   { key: 'waterEmeraldSwirl', url: waterEmeraldSwirlUrl, filename: 'bath_water_emerald_swirl.webp', kind: 'effect', srgb: true, repeat: [1, 1], clamp: false, label: '翠绿涌泉水体涡流' },
   { key: 'steamWispy', url: steamWispyUrl, filename: 'bath_steam_wispy.webp', kind: 'effect', srgb: true, repeat: [1, 1], clamp: false, label: '细腻拉丝体积雾 A' },
-  { key: 'rainforestFar', url: rainforestFarUrl, filename: 'bath_rainforest_far.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '远景云雾雨林' },
+  { key: 'rainforestFar', url: rainforestFarUrl, filename: 'grotto.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '苔岩瀑布远景' },
   { key: 'rainforestMid', url: rainforestMidUrl, filename: 'bath_rainforest_mid.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '中景深绿棕榈林' },
   { key: 'rainforestNear', url: rainforestNearUrl, filename: 'bath_rainforest_near.webp', kind: 'albedo', srgb: true, repeat: [1, 1], clamp: true, label: '近景湿润热带蕨叶' },
 

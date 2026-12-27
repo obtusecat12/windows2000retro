@@ -11,8 +11,8 @@ import type { PalmBathAtmosphere } from './palmBathRadiosityBaker';
  *
  *   RenderPass (linear HDR, half-float, MSAA when available)
  *     -> UnrealBloomPass (Pro-Mist style wide halation from steam, window and porcelain highlights)
- *     -> OutputPass (AgX tone map + sRGB encode)
- *     -> VintageSanctuaryOptics (display-referred grade, calibrated against /home/antigravity/image.png):
+ *     -> OutputPass (Neutral tone map + sRGB encode)
+ *     -> VintageSanctuaryOptics (display-referred grade):
  *          gentle optical MTF softness, lifted milky black floor, restrained saturation,
  *          split tone (olive shadows / cool periwinkle highlights), soft chromatic edge,
  *          light vignette and CCD luma+chroma micro grain.
@@ -67,7 +67,7 @@ const VintageSanctuaryOpticsShader = {
       float r2 = dot(dc, dc);
 
       // Lateral chromatic aberration of a cheap zoom lens (edges only)
-      vec2 ca = dc * r2 * 0.006;
+      vec2 ca = dc * r2 * 0.0026;
       vec3 col;
       col.r = texture2D(tDiffuse, vUv + ca).r;
       col.g = src.g;
@@ -141,7 +141,7 @@ export function createPalmBathPostPipeline(
   const rendererStr = String(gl.getParameter(gl.RENDERER) ?? '');
   const isSoftware = /swiftshader|llvmpipe|software/i.test(rendererStr);
 
-  const retroScale = 0.80;
+  const retroScale = 1.0;
   const effPr = pr * retroScale;
   const rt = new THREE.WebGLRenderTarget(
     Math.max(1, Math.round(width * effPr)),
@@ -167,7 +167,7 @@ export function createPalmBathPostPipeline(
   const optics = new ShaderPass(VintageSanctuaryOpticsShader);
   composer.addPass(optics);
   optics.uniforms.uRes.value.set(Math.max(1, width * effPr), Math.max(1, height * effPr));
-  optics.uniforms.uSoft.value = 0.44;
+  optics.uniforms.uSoft.value = 0.26;
   optics.uniforms.uGrain.value = 0.024;
 
   let sunCurr = 0;
@@ -186,10 +186,10 @@ export function createPalmBathPostPipeline(
       optics.uniforms.uTime.value = time;
       optics.uniforms.uSun.value = sunCurr;
       optics.uniforms.uGrade.value = giInspect ? 0 : 1;
-      optics.uniforms.uSat.value = 0.88 + 0.06 * sunCurr;
-      optics.uniforms.uLift.value = 0.072 - 0.010 * sunCurr;
+      optics.uniforms.uSat.value = 0.98 + 0.02 * sunCurr;
+      optics.uniforms.uLift.value = 0.021 - 0.008 * sunCurr;
       bloom.enabled = !giInspect;
-      bloom.strength = 0.15 + 0.09 * sunCurr + 0.03 * shutterOpen;
+      bloom.strength = 0.044 + 0.026 * sunCurr + 0.03 * shutterOpen;
       bloom.threshold = 1.04 - 0.08 * sunCurr;
     },
     render() {

@@ -1,15 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as THREE from 'three';
-import {
-  PALM_BATH_RADIOSITY_BOUNCES,
-  PalmBathAtmosphere,
-  PalmBathBakedMaps,
-  bakePalmBathLightMaps,
-  bakePalmBathLightMapsAsync,
-  buildSanctuaryPMREM,
-  disposePalmBathBakedMaps,
-} from '../../core/palmBathRadiosityBaker';
+import type {PalmBathAtmosphere} from '../../core/palmBathRadiosityBaker';
+import {loadFittings} from '../../core/palmFittings';
 import {
   PalmBathCameraPreset,
   PalmBathInteractiveId,
@@ -112,8 +105,6 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
   const postRef = useRef<PalmBathPostPipeline | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const texturesRef = useRef<PalmBathTextureSet | null>(null);
-  const bakedCacheRef = useRef<Map<string, PalmBathBakedMaps>>(new Map());
-  const pmremCacheRef = useRef<Map<string, THREE.WebGLRenderTarget>>(new Map());
   const audioRef = useRef<BathhouseAudioEngine | null>(null);
   const maxAnisoRef = useRef<number>(1);
   const webglErrorsRef = useRef<number>(0);
@@ -194,61 +185,33 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
     [radioOn, radioStation, soundEnabled, systemMuted, systemVolume],
   );
 
-  const applyRadiosityForCurrentState = useCallback(() => {
-    const ctrl = controllerRef.current;
-    const renderer = rendererRef.current;
-    if (!ctrl) return;
-    const st = runtimeRef.current;
-    const key = `${st.atmosphere}_${st.shutterOpenTarget > 0.5 ? 'open' : 'closed'}_${st.candleOn ? 'c1' : 'c0'}`;
-    let baked = bakedCacheRef.current.get(key);
-    if (!baked) {
-      baked = bakePalmBathLightMaps({
-        atmosphere: st.atmosphere,
-        shutterOpen: st.shutterOpenTarget,
-        candleOn: st.candleOn,
-        tubFlow: st.tubFlowOn ? 1 : 0.35,
-        sinkFlow: st.sinkFlowOn ? 1 : 0.35,
-      });
-      bakedCacheRef.current.set(key, baked);
-    }
-    ctrl.applyBakedMaps(baked);
-    if (renderer) {
-      let pmrem = pmremCacheRef.current.get(key);
-      if (!pmrem) {
-        pmrem = buildSanctuaryPMREM(renderer, baked);
-        pmremCacheRef.current.set(key, pmrem);
-      }
-      ctrl.scene.environment = pmrem.texture;
-    }
-  }, []);
-
   const handleSetAtmosphere = useCallback(
     (next: PalmBathAtmosphere) => {
       runtimeRef.current.atmosphere = next;
       setAtmosphere(next);
-      applyRadiosityForCurrentState();
+
       pushAudioSync({ atmosphere: next });
     },
-    [applyRadiosityForCurrentState, pushAudioSync],
+    [pushAudioSync],
   );
 
   const handleSetShutters = useCallback(
     (open: boolean) => {
       runtimeRef.current.shutterOpenTarget = open ? 1 : 0;
       setShuttersOpen(open);
-      applyRadiosityForCurrentState();
+
       pushAudioSync({ shuttersOpen: open });
     },
-    [applyRadiosityForCurrentState, pushAudioSync],
+    [pushAudioSync],
   );
 
   const handleSetCandle = useCallback(
     (on: boolean) => {
       runtimeRef.current.candleOn = on;
       setCandleOn(on);
-      applyRadiosityForCurrentState();
+
     },
-    [applyRadiosityForCurrentState],
+    [],
   );
 
   const handleSetTubFlow = useCallback(
@@ -272,7 +235,6 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
   const handleSetGiInspect = useCallback((enabled: boolean) => {
     runtimeRef.current.giInspect = enabled;
     setGiInspect(enabled);
-    controllerRef.current?.setGiInspect(enabled);
   }, []);
 
   const triggerInteractive = useCallback(
@@ -311,7 +273,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
     pushAudioSync();
   }, [pushAudioSync]);
 
-  // Core WebGL2 + Genuine Async Preloader + 12-Bounce Radiosity + Vintage Optics Pipeline Lifecycle
+  // Core WebGL2 + Genuine Async Preloader + Direct Lighting + Vintage Optics Pipeline Lifecycle
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
@@ -346,7 +308,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMapping = THREE.NeutralToneMapping;
     renderer.toneMappingExposure = 1.04;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -396,55 +358,19 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         }
         texturesRef.current = textures;
 
-        // Phase 2 (64 -> 86%): Fast 48x48 chunked async 12-bounce linear HDR diffuse radiosity + PMREM
-        setLoading({
-          ready: false,
-          progressPct: 66,
-          stageText: `正在执行 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度光能烘焙...`,
-          error: null,
-        });
-
-        const initialBaked = await bakePalmBathLightMapsAsync(
-          {
-            atmosphere: runtimeRef.current.atmosphere,
-            shutterOpen: runtimeRef.current.shutterOpenTarget,
-            candleOn: runtimeRef.current.candleOn,
-            tubFlow: 1,
-            sinkFlow: 1,
-          },
-          48,
-          (p) => {
-            if (disposed || abortCtrl.signal.aborted) return;
-            setLoading({
-              ready: false,
-              progressPct: Math.round(66 + p * 20),
-              stageText: `正在执行 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度光能烘焙 (${Math.round(p * 100)}%)...`,
-              error: null,
-            });
-          },
-          abortCtrl.signal,
-        );
-        if (disposed || abortCtrl.signal.aborted) {
-          disposePalmBathBakedMaps(initialBaked);
-          return;
-        }
-
-        const initKey = `${runtimeRef.current.atmosphere}_open_c1`;
-        bakedCacheRef.current.set(initKey, initialBaked);
-        const initPmrem = buildSanctuaryPMREM(renderer, initialBaked);
-        pmremCacheRef.current.set(initKey, initPmrem);
-
+        setLoading({ready:false,progressPct:76,stageText:'正在安装铜盆、壁灯与百叶窗…',error:null});
+        const fittings=await loadFittings();
+        if(disposed || abortCtrl.signal.aborted){ fittings.dispose();return; }
         setLoading({
           ready: false,
           progressPct: 90,
-          stageText: '正在构建中点透视场景与光学后处理管线...',
+          stageText: '正在准备镜面反射和相机效果…',
           error: null,
         });
         if (disposed || abortCtrl.signal.aborted) return;
 
         // Phase 3 (90 -> 100%): Build 3D sanctuary, attach PMREM, build post pipeline & warm up 1 frame
-        const controller = buildPalmBathScene(textures, initialBaked);
-        controller.scene.environment = initPmrem.texture;
+        const controller=buildPalmBathScene(textures,fittings);
         controllerRef.current = controller;
 
         const w = Math.max(320, container.clientWidth);
@@ -457,6 +383,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         postRef.current = post;
 
         controller.update(0.016, 0.4, runtimeRef.current);
+        controller.captureMetals(renderer);
         renderer.compile(controller.scene, controller.camera);
         post.update({
           time: 0.4,
@@ -469,7 +396,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
         setLoading({
           ready: false,
           progressPct: 100,
-          stageText: `所有 ${PALM_BATH_TEXTURE_COUNT} 张 PBR 材质与 ${PALM_BATH_RADIOSITY_BOUNCES} 次漫反射烘焙已就绪`,
+          stageText: '材质与镜面反射已就绪',
           error: null,
         });
 
@@ -572,15 +499,6 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
       controllerRef.current?.dispose();
       controllerRef.current = null;
 
-      for (const rt of pmremCacheRef.current.values()) {
-        rt.dispose();
-      }
-      pmremCacheRef.current.clear();
-
-      for (const maps of bakedCacheRef.current.values()) {
-        disposePalmBathBakedMaps(maps);
-      }
-      bakedCacheRef.current.clear();
 
       disposePalmBathTextures(texturesRef.current);
       texturesRef.current = null;
@@ -644,9 +562,9 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
           giInspect: runtimeRef.current.giInspect,
           hovered: runtimeRef.current.hoveredId,
           hoveredId: runtimeRef.current.hoveredId,
-          loadedTextures: texturesRef.current ? PALM_BATH_TEXTURE_COUNT : 0,
-          textures: PALM_BATH_TEXTURE_COUNT,
-          bounces: PALM_BATH_RADIOSITY_BOUNCES,
+          loadedTextures: texturesRef.current ? PALM_BATH_TEXTURE_COUNT + (controllerRef.current ? 15 : 0) : 0,
+          textures: PALM_BATH_TEXTURE_COUNT + 15,
+          bounces: 0,
           drawCalls: r?.info.render.calls ?? 0,
           triangles: r?.info.render.triangles ?? 0,
           programs: r?.info.programs?.length ?? 0,
@@ -800,7 +718,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 <span className="w-3 inline-flex items-center justify-center">
                   {sinkFlowOn && <PixelCheckmark />}
                 </span>
-                <span>洗手台涌泉龙头</span>
+                <span>铜盆洗手台龙头</span>
               </button>
               <button
                 type="button"
@@ -920,7 +838,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 <span className="w-3 inline-flex items-center justify-center">
                   {!giInspect && <PixelRadioDot />}
                 </span>
-                <span>写实渲染 (12次烘焙 + 体积雾)</span>
+                <span>数码相机 (2000)</span>
               </button>
               <button
                 type="button"
@@ -933,8 +851,13 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 <span className="w-3 inline-flex items-center justify-center">
                   {giInspect && <PixelRadioDot />}
                 </span>
-                <span>12次漫反射烘焙光照通道</span>
+                <span>原始画面 (关闭镜头效果)</span>
               </button>
+              <hr />
+              {([['default','浴室全景'],['vanity-sink','铜盆洗手台'],['counter','台面特写'],['window-rainforest','百叶窗'],['tub-water','浴缸']] as const).map(([key,label])=>(
+                <button key={key} type="button" className="w-full text-left pl-7 py-1 hover:bg-[#0A246A] hover:text-white"
+                  onClick={()=>{controllerRef.current?.setCameraPreset(key);setOpenMenu(null)}}>{label}</button>
+              ))}
             </div>
           )}
         </div>
@@ -978,7 +901,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
           onMouseLeave={handleViewportLeave}
           onClick={handleViewportClick}
         >
-          {/* Three.js WebGL Mount — kept invisible until ALL 22 textures & 12-bounce GI lightmaps are 100% ready! */}
+          {/* Three.js WebGL Mount — kept invisible until all surfaces are 100% ready! */}
           <div
             ref={mountRef}
             className={`w-full h-full transition-opacity duration-300 ${
@@ -1065,10 +988,10 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
               <div className="space-y-1">
                 <div className="font-bold">棕榈浴场</div>
                 <div className="text-[#404040]">
-                  版本 2.0 · 中点透视写实光能引擎
+                  版本 2.0 · 棕榈岛浴室
                 </div>
                 <div className="text-[#555555] text-[10px]">
-                  {PALM_BATH_RADIOSITY_BOUNCES} 次漫反射辐射度烘焙 · 细腻拉丝体积雾折射
+                  铜制洗手盆 · 实时阴影 · 数码相机
                 </div>
               </div>
             </div>

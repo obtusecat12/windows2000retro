@@ -179,7 +179,7 @@ export function createEmeraldLiquidMaterial(opts: EmeraldLiquidOptions): THREE.S
 
         // Ambient atmosphere brightness + soft misty veil right over the water surface
         float atmos = 0.78 + 0.24 * uShutterOpen + 0.14 * uSunBoost;
-        col *= atmos;
+        col = mix(vec3(dot(col,vec3(.3,.58,.12))), col,.34)*atmos*.82;
         col = mix(col, winCol * 0.92, fresnel * (0.26 + 0.20 * uShutterOpen));
         col += winCol * specWin * 0.52 + vec3(1.0, 0.84, 0.52) * specWarm;
 
@@ -418,8 +418,8 @@ export function createWaterStreamMaterial(swirlTex: THREE.Texture): THREE.Shader
         vec2 uv2 = vec2(vUv.x * 2.1 + 0.3, fract(vUv.y * 3.5 + uTime * 5.2));
         float n = texture2D(uSwirlMap, uv1).r * 0.55 + texture2D(uSwirlMap, uv2).g * 0.45;
         float core = 1.0 - abs(vUv.x * 2.0 - 1.0);
-        float alpha = clamp((0.40 + 0.52 * n) * smoothstep(0.0, 0.32, core) * uFlow, 0.0, 0.88);
-        vec3 col = mix(vec3(0.58, 0.74, 0.76), vec3(0.92, 0.95, 0.97), smoothstep(0.32, 0.82, n));
+        float alpha = clamp((0.12 + 0.48 * n) * smoothstep(0.0, 0.32, core) * uFlow, 0.0, 0.88);
+        vec3 col = mix(vec3(0.67, 0.69, 0.69), vec3(0.92, 0.95, 0.97), smoothstep(0.32, 0.82, n));
         gl_FragColor = vec4(pow(col, vec3(2.2)), alpha);
       }
     `,
@@ -467,6 +467,11 @@ export function createRainforestLayerMaterial(
 
       void main() {
         vec4 s = texture2D(uMap, vUv);
+        // Only near-neutral highlights on the wet rock move with the water.
+        float channel = 1.0-smoothstep(.013,.067,abs(vUv.x-.607));
+        float foam = smoothstep(.06,.39,min(s.r,s.b))*(1.0-smoothstep(.06,.25,abs(s.g-s.b)));
+        float falling = sin(131.0*vUv.y+uTime*18.0+sin(vUv.x*185.0)*4.0);
+        s.rgb *= 1.0+foam*channel*falling*.38;
         if (uIsOpaque < 0.5 && s.a < 0.08) discard;
 
         // Lush emerald rainy mood vs sunlit golden-emerald tropical canopy!
@@ -479,10 +484,10 @@ export function createRainforestLayerMaterial(
 
         // Luminous humid rainforest mist veil + backlit sunlit glow in upper canopy
         vec3 mistCol = mix(vec3(0.42, 0.56, 0.54), vec3(0.70, 0.86, 0.72), uSunBoost);
-        float mistAmt = uIsOpaque > 0.5 ? (0.34 + 0.10 * uSunBoost) : (0.16 + 0.06 * uSunBoost);
+        float mistAmt = uIsOpaque > 0.5 ? (0.055 + 0.025 * uSunBoost) : (0.16 + 0.06 * uSunBoost);
         col = mix(col, mistCol, mistAmt);
 
-        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), uIsOpaque > 0.5 ? 1.0 : s.a);
+        gl_FragColor = vec4(max(col, vec3(0.0))*1.39, uIsOpaque > 0.5 ? 1.0 : s.a);
       }
     `,
   });

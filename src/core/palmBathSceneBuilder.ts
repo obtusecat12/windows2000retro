@@ -1,17 +1,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import rainforestGlbUrl from '../assets/models/palm_bath_rainforest.glb?url';
+import { fitWindow, fitVanity, type Fittings } from './palmFittings';
 import bathmatGlbUrl from '../assets/models/palm_bath_bathmat.glb?url';
 import planterGlbUrl from '../assets/models/palm_bath_planter.glb?url';
 import clutterGlbUrl from '../assets/models/palm_bath_clutter.glb?url';
 import {
   BATH_ROOM_DIMS,
   PalmBathAtmosphere,
-  PalmBathBakedMaps,
 } from './palmBathRadiosityBaker';
 import {
   createEmeraldLiquidMaterial,
-  createLouverLightShaftMaterial,
   createRainforestLayerMaterial,
   createSurfaceFogMaterial,
   createVolumetricSteamMaterial,
@@ -21,17 +19,10 @@ import { PalmBathTextureSet } from './palmBathTextures';
 import {
   PalmBathMaterialLibrary,
   ensureLightmapUvChannel,
-  injectVolumeGi,
 } from './palmBathMaterials';
 import {
-  bakeLocalPropLighting,
-  buildArtisanSoapOnDish,
   buildDetailedBathCaddy,
-  buildEssentialOilDropper,
-  buildHandwashPumpBottle,
   buildSculptedRubberDucky,
-  buildShellSinkBrassFaucet,
-  createScallopedShellSinkGeometry,
 } from './palmBathHeroProps';
 
 export type PalmBathInteractiveId =
@@ -46,6 +37,7 @@ export type PalmBathInteractiveId =
 export type PalmBathCameraPreset =
   | 'default'
   | 'tub-water'
+  | 'counter'
   | 'vanity-sink'
   | 'caddy-ducky'
   | 'brass-faucet'
@@ -71,18 +63,11 @@ interface HighlightableEntry {
   baseIntensity: number;
 }
 
-interface LouverShutterRig {
-  leftPivot: THREE.Group;
-  rightPivot: THREE.Group;
-  slats: THREE.Mesh[];
-}
-
 export interface PalmBathSceneController {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   interactiveMeshes: THREE.Object3D[];
-  applyBakedMaps: (maps: PalmBathBakedMaps) => void;
-  setGiInspect: (enabled: boolean) => void;
+  captureMetals: (renderer: THREE.WebGLRenderer) => void;
   setCameraPreset: (preset: PalmBathCameraPreset) => void;
   getInteractiveAnchorWorld: (id: PalmBathInteractiveId) => THREE.Vector3;
   update: (dt: number, elapsed: number, state: PalmBathRuntimeState) => void;
@@ -281,33 +266,6 @@ function createCurvedLeafGeometry(width: number, length: number): THREE.BufferGe
 }
 
 /**
- * Continuous elliptical airfoil cross-section for 3D louvered shutter slats (replaces flat sharp boxes).
- */
-function createAirfoilSlatGeometry(slatW: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  const rx = 0.032; // depth along Z
-  const ry = 0.0085; // thickness along Y
-  const segs = 16;
-  for (let i = 0; i <= segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const px = Math.cos(a) * rx;
-    const py = Math.sin(a) * ry;
-    if (i === 0) shape.moveTo(px, py);
-    else shape.lineTo(px, py);
-  }
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: slatW,
-    bevelEnabled: false,
-    curveSegments: 12,
-  });
-  geo.center();
-  // Rotate so extrusion length aligns along X and airfoil depth aligns along Z
-  geo.rotateY(Math.PI / 2);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
  * Continuous classical Ogee (S-curve) chair-rail molding extruded along X with smooth specular highlights.
  */
 function createOgeeMoldingGeometry(length: number, height = 0.064, depth = 0.056): THREE.BufferGeometry {
@@ -325,58 +283,6 @@ function createOgeeMoldingGeometry(length: number, height = 0.064, depth = 0.056
   });
   geo.translate(0, -height * 0.5, -length * 0.5);
   geo.rotateY(Math.PI / 2);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Continuous lathe-turned Victorian baluster vanity leg with subtle waist tension & flared collar.
- */
-function createTurnedVanityLegGeometry(height = 0.34): THREE.BufferGeometry {
-  const pts: Array<[number, number]> = [
-    [0.018, 0.0],
-    [0.022, 0.03],
-    [0.017, 0.06],
-    [0.021, 0.11],
-    [0.027, 0.17],
-    [0.024, 0.23],
-    [0.018, 0.27],
-    [0.026, 0.305],
-    [0.025, 0.34],
-  ];
-  const vecs = pts.map(([r, y]) => new THREE.Vector2(r, (y / 0.34) * height));
-  const geo = new THREE.LatheGeometry(vecs, 20);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Beveled bullnose countertop slab with continuous rounded edges that catch realistic grazing speculars.
- */
-function createBullnoseSlabGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
-  const r = 0.014;
-  const hw = w * 0.5 - r;
-  const hd = d * 0.5 - r;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, -hd - r);
-  shape.lineTo(hw, -hd - r);
-  shape.quadraticCurveTo(hw + r, -hd - r, hw + r, -hd);
-  shape.lineTo(hw + r, hd);
-  shape.quadraticCurveTo(hw + r, hd + r, hw, hd + r);
-  shape.lineTo(-hw, hd + r);
-  shape.quadraticCurveTo(-hw - r, hd + r, -hw - r, hd);
-  shape.lineTo(-hw - r, -hd);
-  shape.quadraticCurveTo(-hw - r, -hd - r, -hw, -hd - r);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(0.008, h - 0.012),
-    bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.006,
-    bevelSegments: 4,
-    curveSegments: 8,
-  });
-  geo.center();
-  geo.rotateX(Math.PI / 2);
   geo.computeVertexNormals();
   return geo;
 }
@@ -580,8 +486,8 @@ function buildFaucetFoliageDrape(
     clearcoat: 0.22,
     clearcoatRoughness: 0.36,
     envMapIntensity: 0.65,
-    giStrength: 0.65,
-    translucency: 0.42,
+
+    metalness:0,
   });
   const leafMatB = mats.pbr('foliageAlt', {
     transparent: false,
@@ -591,8 +497,8 @@ function buildFaucetFoliageDrape(
     clearcoat: 0.22,
     clearcoatRoughness: 0.36,
     envMapIntensity: 0.65,
-    giStrength: 0.65,
-    translucency: 0.42,
+
+    metalness:0,
   });
 
   // 3D curving woody twigs arching behind & spilling over the porcelain rim
@@ -675,215 +581,6 @@ function buildFaucetFoliageDrape(
 }
 
 /**
- * Builds the cute sculpted glossy yellow rubber ducky floating in the emerald bathwater!
- */
-function buildRubberDucky(mats: PalmBathMaterialLibrary): THREE.Group {
-  const grp = new THREE.Group();
-  const bodyMat = mats.pbr('ducky', {
-    color: 0xf4cf3a,
-    normalStrength: 0.45,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.22,
-    envMapIntensity: 0.78,
-    giStrength: 0.62,
-  });
-  const billMat = mats.plain(
-    { color: 0xe66a22, roughness: 0.28, metalness: 0.02, clearcoat: 0.35, clearcoatRoughness: 0.25 },
-    0.58,
-  );
-  const eyeMat = mats.plain(
-    { color: 0x121216, roughness: 0.10, metalness: 0.05, clearcoat: 0.8 },
-    0.4,
-  );
-
-  // Rounded ducky body
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.072, 24, 18), bodyMat);
-  body.scale.set(1.24, 0.80, 0.94);
-  body.position.set(0, 0.025, 0);
-  grp.add(body);
-
-  // Cute upturned tail
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.068, 16), bodyMat);
-  tail.rotation.z = 0.92;
-  tail.position.set(-0.082, 0.055, 0);
-  grp.add(tail);
-
-  // Sculpted side wings
-  for (const s of [-1, 1]) {
-    const wing = new THREE.Mesh(new THREE.SphereGeometry(0.044, 16, 12), bodyMat);
-    wing.scale.set(1.28, 0.56, 0.35);
-    wing.position.set(-0.008, 0.036, s * 0.062);
-    wing.rotation.y = s * 0.14;
-    grp.add(wing);
-  }
-
-  // Smooth round head
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.049, 22, 18), bodyMat);
-  head.position.set(0.058, 0.095, 0);
-  grp.add(head);
-
-  // Bright orange curved duck bill
-  const bill = new THREE.Mesh(new THREE.SphereGeometry(0.028, 16, 12), billMat);
-  bill.scale.set(1.32, 0.45, 0.78);
-  bill.position.set(0.108, 0.088, 0);
-  grp.add(bill);
-
-  // Crisp glossy black eyes with tiny white specular catchlights
-  const catchMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.0082, 12, 10), eyeMat);
-    eye.position.set(0.089, 0.109, s * 0.032);
-    grp.add(eye);
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0030, 8, 8), catchMat);
-    dot.position.set(0.095, 0.112, s * 0.035);
-    grp.add(dot);
-  }
-
-  return grp;
-}
-
-/**
- * Builds the slatted wooden bath caddy tray ("搁板") spanning across the bathtub rim
- * complete with glowing ceramic candle, rolled waffle-linen towel, apothecary glass bottle, olive soap, and sea sponge.
- */
-function buildWoodenBathCaddy(
-  mats: PalmBathMaterialLibrary,
-  textures: PalmBathTextureSet,
-  brassMat: THREE.MeshPhysicalMaterial,
-): { group: THREE.Group; candleFlame: THREE.Mesh; candleLight: THREE.PointLight } {
-  const group = new THREE.Group();
-  const woodMat = mats.pbr('caddy', {
-    normalStrength: 0.75,
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.42,
-    envMapIntensity: 0.48,
-    giStrength: 0.62,
-  });
-
-  // 4 slatted honey-teak planks spanning smoothly across the tub width (Z = -0.45..+0.45)
-  const plankLen = 0.89;
-  for (let i = 0; i < 4; i++) {
-    const px = -0.098 + i * 0.065;
-    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.020, plankLen), woodMat);
-    plank.position.set(px, 0.010, 0);
-    plank.castShadow = true;
-    plank.receiveShadow = true;
-    group.add(plank);
-  }
-  // Underside cross cleats resting neatly inside the porcelain tub rim
-  for (const cz of [-0.33, 0.33]) {
-    const cleat = new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.022, 0.028), woodMat);
-    cleat.position.set(0, -0.011, cz);
-    group.add(cleat);
-  }
-  // Brass end-handles on the bath caddy
-  for (const ez of [-0.43, 0.43]) {
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 8, 16, Math.PI), brassMat);
-    handle.position.set(0, 0.020, ez);
-    group.add(handle);
-  }
-
-  // Warm speckled ceramic spa candle + glowing flame
-  const cupMat = mats.plain(
-    { color: 0xe6dfd0, roughness: 0.40, metalness: 0.02, clearcoat: 0.32, clearcoatRoughness: 0.30 },
-    0.62,
-  );
-  const candleCup = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.068, 20), cupMat);
-  candleCup.position.set(-0.025, 0.054, 0.06);
-  group.add(candleCup);
-
-  const waxMat = mats.plain(
-    {
-      color: 0xfff0cc,
-      emissive: 0xff9933,
-      emissiveIntensity: 0.45,
-      roughness: 0.65,
-    },
-    0.45,
-  );
-  const wax = new THREE.Mesh(new THREE.CylinderGeometry(0.031, 0.031, 0.012, 16), waxMat);
-  wax.position.set(-0.025, 0.086, 0.06);
-  group.add(wax);
-
-  const flameMat = new THREE.MeshBasicMaterial({ color: 0xffd274 });
-  const candleFlame = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.038, 10), flameMat);
-  candleFlame.position.set(-0.025, 0.112, 0.06);
-  group.add(candleFlame);
-
-  const candleLight = new THREE.PointLight(0xffb454, 1.15, 2.8, 1.8);
-  candleLight.position.set(-0.025, 0.16, 0.06);
-  group.add(candleLight);
-
-  // Translucent emerald-glass herbal bath-oil apothecary bottle with brass stopper
-  const bottleMat = mats.plain(
-    {
-      color: 0x2e9a72,
-      roughness: 0.08,
-      metalness: 0.04,
-      clearcoat: 0.95,
-      clearcoatRoughness: 0.06,
-      ior: 1.52,
-      transparent: true,
-      opacity: 0.78,
-      envMapIntensity: 1.25,
-    },
-    0.45,
-  );
-  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.028, 0.095, 18), bottleMat);
-  bottle.position.set(0.055, 0.067, -0.07);
-  group.add(bottle);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.016, 0.028, 14), bottleMat);
-  neck.position.set(0.055, 0.126, -0.07);
-  group.add(neck);
-  const stopper = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), brassMat);
-  stopper.position.set(0.055, 0.146, -0.07);
-  group.add(stopper);
-
-  // Rolled waffle-linen spa towel resting on the rear half of the caddy
-  const towelMat = mats.pbr('towel', {
-    color: 0xf2eee4,
-    normalStrength: 0.85,
-    sheen: 0.55,
-    sheenRoughness: 0.85,
-    sheenColor: new THREE.Color(0xf6f3ea),
-    giStrength: 0.65,
-  });
-  const towel = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.19, 18), towelMat);
-  towel.rotation.z = Math.PI / 2;
-  towel.position.set(0.0, 0.056, -0.23);
-  group.add(towel);
-
-  // Handcrafted botanical olive soap bar & porous natural sea sponge
-  const soapMat = mats.plain(
-    {
-      map: textures.oliveSoapAlbedo,
-      roughness: 0.52,
-      metalness: 0.0,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.45,
-    },
-    0.6,
-  );
-  const soap = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.024, 0.088), soapMat);
-  soap.position.set(0.042, 0.032, 0.21);
-  soap.rotation.y = 0.22;
-  group.add(soap);
-
-  const spongeMat = mats.pbr('sponge', {
-    roughness: 0.92,
-    metalness: 0.0,
-    normalStrength: 1.15,
-    giStrength: 0.62,
-  });
-  const sponge = new THREE.Mesh(new THREE.DodecahedronGeometry(0.034, 2), spongeMat);
-  sponge.scale.set(1.15, 0.72, 1.0);
-  sponge.position.set(-0.045, 0.042, 0.22);
-  group.add(sponge);
-
-  return { group, candleFlame, candleLight };
-}
-
-/**
  * Builds the sculptural 3D Monstera Deliciosa ("龟背竹") on the left side in a glazed ceramic planter.
  */
 function buildMonsteraPlant(
@@ -897,7 +594,7 @@ function buildMonsteraPlant(
     clearcoat: 0.06,
     clearcoatRoughness: 0.44,
     envMapIntensity: 0.42,
-    giStrength: 0.62,
+
     vertexColors: true,
   });
   const glazeDripMat = mats.pbr('shellSink', {
@@ -906,14 +603,14 @@ function buildMonsteraPlant(
     clearcoat: 0.44,
     clearcoatRoughness: 0.18,
     envMapIntensity: 0.66,
-    giStrength: 0.54,
+
     vertexColors: true,
   });
   const soilMat = mats.pbr('soil', {
     roughness: 0.94,
     metalness: 0.0,
     normalStrength: 1.25,
-    giStrength: 0.55,
+
     vertexColors: true,
   });
   const pebbleMat = mats.plain(
@@ -967,8 +664,8 @@ function buildMonsteraPlant(
     clearcoat: 0.08,
     clearcoatRoughness: 0.42,
     envMapIntensity: 0.44,
-    giStrength: 0.66,
-    translucency: 0.48,
+
+    roughness:1, metalness:0,
   });
   const leafMatB = mats.pbr('monsteraAlt', {
     transparent: false,
@@ -978,8 +675,8 @@ function buildMonsteraPlant(
     clearcoat: 0.08,
     clearcoatRoughness: 0.42,
     envMapIntensity: 0.44,
-    giStrength: 0.66,
-    translucency: 0.48,
+
+    roughness:1, metalness:0,
   });
 
   // Curated sculptural fan composition leaning naturally toward room center & back window light
@@ -1034,7 +731,7 @@ function buildMonsteraPlant(
     const leafMesh = new THREE.Mesh(leafGeo, ls.alt ? leafMatB : leafMatA);
     leafMesh.rotation.x = ls.pitch;
     leafMesh.rotation.z = ls.roll;
-    leafMesh.castShadow = true;
+    leafMesh.receiveShadow=leafMesh.castShadow=true;
     holder.add(leafMesh);
     foliageGroup.add(holder);
   }
@@ -1042,610 +739,18 @@ function buildMonsteraPlant(
   return { group, foliageGroup };
 }
 
-/**
- * Builds the Right-Hand Side-View Vintage Marble & Porcelain Vanity Sink ("右边的洗手台（侧面）")
- * rotated cleanly facing -X so the central camera sees its sculptural side profile, marble slab,
- * oval white porcelain basin filled with glowing frothy emerald-jade water, ornate brass/pewter faucet +
- * twin ribbed handles, draped wet leafy twigs, antique wall mirror, and warm brass wall sconce!
- */
-function buildSideViewVanitySink(
-  mats: PalmBathMaterialLibrary,
-  textures: PalmBathTextureSet,
-  brassMat: THREE.MeshPhysicalMaterial,
-  brushedBrassMat: THREE.MeshPhysicalMaterial,
-  woodMat: THREE.MeshPhysicalMaterial,
-  initialBakedMaps: PalmBathBakedMaps,
-): {
-  vanityGroup: THREE.Group;
-  sinkWater: THREE.Mesh;
-  sinkStream: THREE.Mesh;
-  sinkWaterMat: THREE.ShaderMaterial;
-  sinkStreamMat: THREE.ShaderMaterial;
-  sinkSteamMats: THREE.ShaderMaterial[];
-  sinkSurfaceFogMats: THREE.ShaderMaterial[];
-  faucetInteractGroup: THREE.Group;
-  sconceInteractGroup: THREE.Group;
-  sconceGlobeMat: THREE.MeshPhysicalMaterial;
-  sconceLight: THREE.PointLight;
-} {
-  const vanityGroup = new THREE.Group();
-  // Position flush against right wall (x = +2.22), centered at z = -0.12, rotated -PI/2 so local +Z faces -X (room center!)
-  vanityGroup.position.set(BATH_ROOM_DIMS.halfW, 0, BATH_ROOM_DIMS.sinkCenterZ);
-  vanityGroup.rotation.y = -Math.PI / 2;
-
-  const cabW = 0.94;
-  const cabD = 0.58;
-  const counterY = 0.85;
-
-  // 4 continuous lathe-turned Victorian baluster teak legs standing squarely on wet slate floor y = 0
-  const turnedLegGeo = createTurnedVanityLegGeometry(0.34);
-  for (const lx of [-0.41, 0.41]) {
-    for (const lz of [0.06, 0.52]) {
-      const leg = new THREE.Mesh(turnedLegGeo, woodMat);
-      leg.position.set(lx, 0, lz);
-      leg.castShadow = true;
-      vanityGroup.add(leg);
-      const footBrass = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.023, 0.042, 16), brassMat);
-      footBrass.position.set(lx, 0.021, lz);
-      vanityGroup.add(footBrass);
-    }
-  }
-
-  // Lower slatted open towel shelf & carved vintage apron cabinet
-  const lowerShelf = new THREE.Mesh(new THREE.BoxGeometry(cabW - 0.06, 0.026, cabD - 0.08), woodMat);
-  lowerShelf.position.set(0, 0.24, cabD * 0.5);
-  vanityGroup.add(lowerShelf);
-
-  // Folded lush waffle-linen spa towels stacked neatly on lower vanity shelf
-  const towelCream = mats.pbr('towel', {
-    color: 0xeee9dc,
-    normalStrength: 0.95,
-    sheen: 0.58,
-    sheenRoughness: 0.85,
-    sheenColor: new THREE.Color(0xf6f3ea),
-    giStrength: 0.62,
-  });
-  const towelSage = mats.pbr('towel', {
-    color: 0x7da492,
-    normalStrength: 0.95,
-    sheen: 0.58,
-    sheenRoughness: 0.85,
-    sheenColor: new THREE.Color(0x98bcae),
-    giStrength: 0.62,
-  });
-  const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.068, 0.26), towelCream);
-  t1.position.set(-0.14, 0.288, 0.28);
-  vanityGroup.add(t1);
-  const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.056, 0.24), towelSage);
-  t2.position.set(-0.14, 0.350, 0.28);
-  vanityGroup.add(t2);
-
-  // Sculpted upper vanity cabinet apron box
-  const apron = new THREE.Mesh(new THREE.BoxGeometry(cabW, 0.50, cabD - 0.04), woodMat);
-  apron.position.set(0, 0.58, (cabD - 0.04) * 0.5);
-  apron.castShadow = true;
-  apron.receiveShadow = true;
-  vanityGroup.add(apron);
-
-  // Side recessed decorative panel molding + antique brass drawer pulls
-  const trimMat = mats.pbr('wainscot', {
-    color: 0xb99678,
-    normalStrength: 0.75,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.45,
-    giStrength: 0.60,
-  });
-  for (const sx of [-cabW * 0.5 - 0.008, cabW * 0.5 + 0.008]) {
-    const sidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.34, 0.34), trimMat);
-    sidePanel.position.set(sx, 0.58, 0.27);
-    vanityGroup.add(sidePanel);
-  }
-  for (const px of [-0.22, 0.22]) {
-    const pull = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0055, 8, 16), brassMat);
-    pull.position.set(px, 0.64, cabD - 0.02);
-    vanityGroup.add(pull);
-  }
-
-  // Veined Carrara marble countertop slab with calibrated PBR normal/ORM & beveled bullnose edges
-  const marbleMat = mats.pbr('marble', {
-    normalStrength: 0.72,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.32,
-    envMapIntensity: 0.46,
-    giStrength: 0.32,
-  });
-  const topThick = 0.036;
-  const topW = cabW + 0.08;
-  const topD = cabD + 0.04;
-  const marbleSlab = new THREE.Mesh(createBullnoseSlabGeometry(topW, topThick, topD), marbleMat);
-  marbleSlab.position.set(0, counterY - topThick * 0.5, topD * 0.5);
-  marbleSlab.castShadow = true;
-  marbleSlab.receiveShadow = true;
-  vanityGroup.add(marbleSlab);
-
-  // Marble backsplash against right wall
-  const backsplash = new THREE.Mesh(new THREE.BoxGeometry(topW, 0.14, 0.026), marbleMat);
-  backsplash.position.set(0, counterY + 0.07, 0.013);
-  vanityGroup.add(backsplash);
-
-  // ==================== PIXEL-FAITHFUL SCALLOPED SEASHELL CELADON WASHBASIN ====================
-  // Anchored to /home/antigravity/0b2ec76a9fc1dab2d040fc6a82dcbe5c.jpeg:
-  // 9 fluted scalloped petals, flat back tap-deck, kiln-fired mottled celadon glaze, slotted overflow & brass drain!
-  const shellSinkMat = mats.pbr('shellSink', {
-    color: 0xeaf4f0,
-    normalStrength: 0.68,
-    clearcoat: 0.38,
-    clearcoatRoughness: 0.16,
-    envMapIntensity: 0.62,
-    giStrength: 0.36,
-  });
-
-  const basinCenterZ = 0.312;
-  const basinRx = 0.325;
-  const basinRz = 0.242;
-  const basinH = 0.142;
-
-  const shellSinkGroup = new THREE.Group();
-  shellSinkGroup.position.set(0, counterY - 0.008, basinCenterZ);
-
-  const basinGeo = createScallopedShellSinkGeometry(basinRx, basinRz, basinH);
-  const basinMesh = new THREE.Mesh(basinGeo, shellSinkMat);
-  basinMesh.castShadow = true;
-  basinMesh.receiveShadow = true;
-  shellSinkGroup.add(basinMesh);
-
-  // Recessed dark oval overflow slot on the upper-left inner shell wall (exact match to photo!)
-  const overflowMat = mats.plain({ color: 0x181c1a, roughness: 0.85, metalness: 0.05 }, 0.2);
-  const overflowSlot = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.026, 6, 10), overflowMat);
-  overflowSlot.position.set(-0.168, 0.104, -0.078);
-  overflowSlot.rotation.set(0.32, 0.42, Math.PI * 0.46);
-  shellSinkGroup.add(overflowSlot);
-
-  // Domed antique brushed-brass pop-up drain stopper centered on the basin floor
-  const drainGasket = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.033, 0.006, 24),
-    overflowMat,
-  );
-  drainGasket.position.set(0, 0.011, basinRz * 0.14);
-  shellSinkGroup.add(drainGasket);
-
-  const drainDome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.030, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
-    brushedBrassMat,
-  );
-  drainDome.scale.set(1.0, 0.48, 1.0);
-  drainDome.position.set(0, 0.012, basinRz * 0.14);
-  shellSinkGroup.add(drainDome);
-
-  // Bake local 12-bounce GI + upward emerald water bounce + subtle bowl crevice AO onto the shell basin!
-  bakeLocalPropLighting(shellSinkGroup, initialBakedMaps.field, {
-    worldOrigin: new THREE.Vector3(BATH_ROOM_DIMS.halfW - basinCenterZ, counterY - 0.008, BATH_ROOM_DIMS.sinkCenterZ),
-    worldRotY: -Math.PI / 2,
-    contactPlaneLocalY: 0.006,
-    waterWorldY: counterY + 0.088,
-    waterBounceStrength: 0.24,
-    ambientFloor: 0.68,
-  });
-  vanityGroup.add(shellSinkGroup);
-
-  // Glowing, billowing emerald-jade swirling mineral liquid filling the scalloped shell basin (water unchanged!)
-  const waterCenterZ = basinCenterZ + basinRz * 0.14;
-  const sinkWaterGeo = createOvalWaterGeometry(basinRx * 0.74, basinRz * 0.61, 34);
-  const sinkWaterMat = createEmeraldLiquidMaterial({
-    swirlTex: textures.waterEmeraldSwirl,
-    pourUV: [0.50, 0.78],
-    isSink: true,
-  });
-  const sinkWater = new THREE.Mesh(sinkWaterGeo, sinkWaterMat);
-  sinkWater.rotation.x = -Math.PI / 2;
-  sinkWater.position.set(0, counterY + 0.090, waterCenterZ);
-  vanityGroup.add(sinkWater);
-
-  // Subtle low-lying milky cool surface mist hugging the sink water (matching /home/antigravity/image.png!)
-  const sinkSurfaceFogMats: THREE.ShaderMaterial[] = [];
-  const fmSink = createSurfaceFogMaterial(
-    textures.steamVeilSoft,
-    textures.steamWispy,
-    2.4,
-    0.20,
-  );
-  sinkSurfaceFogMats.push(fmSink);
-  const fogMeshSink = new THREE.Mesh(
-    new THREE.PlaneGeometry(basinRx * 1.48, basinRz * 1.24),
-    fmSink,
-  );
-  fogMeshSink.rotation.x = -Math.PI / 2;
-  fogMeshSink.position.set(0, counterY + 0.104, waterCenterZ - 0.01);
-  vanityGroup.add(fogMeshSink);
-
-  // Interactive Antique Brushed-Brass Y-Body Cross-Handle Mixer Faucet seated on the flat celadon shell deck!
-  const faucetInteractGroup = new THREE.Group();
-  vanityGroup.add(faucetInteractGroup);
-
-  const sinkFaucetBuilt = buildShellSinkBrassFaucet(brushedBrassMat, mats);
-  const faucetMountY = counterY + basinH - 0.006;
-  const faucetMountZ = basinCenterZ - basinRz * 0.76; // right on the center of the flat rear shell deck!
-  sinkFaucetBuilt.group.position.set(0, faucetMountY, faucetMountZ);
-  sinkFaucetBuilt.group.scale.setScalar(1.06);
-  faucetInteractGroup.add(sinkFaucetBuilt.group);
-
-  // ==================== DETAILED VANITY TOILETRIES (HANDWASH BOTTLE, EMBOSSED SOAP & DROPPER) ====================
-  const toiletriesGroup = new THREE.Group();
-
-  // 1. Aesop-style dark amber apothecary hand-wash pump bottle standing cleanly beside the right shell shoulder!
-  const handwashBottle = buildHandwashPumpBottle(mats);
-  handwashBottle.position.set(0.375, counterY + 0.002, 0.185);
-  handwashBottle.rotation.y = -0.34;
-  toiletriesGroup.add(handwashBottle);
-
-  // 2. Handcrafted embossed cold-process olive-oat bar soap resting on a crackle stoneware dish (left-front marble counter!)
-  const vanitySoapDish = buildArtisanSoapOnDish(mats, 1.05);
-  vanitySoapDish.position.set(-0.375, counterY + 0.001, 0.445);
-  vanitySoapDish.rotation.y = 0.24;
-  toiletriesGroup.add(vanitySoapDish);
-
-  // 3. Small amber essential-oil dropper bottle tucked cleanly beside the left shell shoulder
-  const oilDropper = buildEssentialOilDropper(mats);
-  oilDropper.position.set(-0.375, counterY + 0.001, 0.185);
-  oilDropper.rotation.y = 0.38;
-  toiletriesGroup.add(oilDropper);
-
-  // Dedicated local multi-bounce lighting + Contact-AO bake on all vanity toiletries!
-  bakeLocalPropLighting(toiletriesGroup, initialBakedMaps.field, {
-    worldOrigin: new THREE.Vector3(BATH_ROOM_DIMS.halfW, 0, BATH_ROOM_DIMS.sinkCenterZ),
-    worldRotY: -Math.PI / 2,
-    contactPlaneLocalY: counterY + 0.002,
-    waterWorldY: counterY + 0.090,
-    waterBounceStrength: 0.18,
-    ambientFloor: 0.58,
-  });
-  vanityGroup.add(toiletriesGroup);
-
-  // Lush 3D wet olive-emerald leafy twigs + tiny white blossoms framing behind the shell deck without hiding the scalloped rim!
-  const sinkFoliage = buildFaucetFoliageDrape(mats, 0.96);
-  sinkFoliage.position.set(0, counterY + 0.065, 0.052);
-  vanityGroup.add(sinkFoliage);
-
-  // Animated translucent aerated pouring water stream splashing from the brass waterfall spout into the emerald sink!
-  const sinkStreamMat = createWaterStreamMaterial(textures.waterEmeraldSwirl);
-  const streamTopY = faucetMountY + sinkFaucetBuilt.spoutTipLocal.y * 1.06;
-  const streamBotY = counterY + 0.084;
-  const streamH = Math.max(0.05, streamTopY - streamBotY);
-  const sinkStream = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0085, 0.0135, streamH, 12, 8, true),
-    sinkStreamMat,
-  );
-  sinkStream.position.set(
-    0,
-    streamBotY + streamH * 0.5,
-    faucetMountZ + sinkFaucetBuilt.spoutTipLocal.z * 1.06,
-  );
-  vanityGroup.add(sinkStream);
-
-  // Delicate silky rising volumetric steam wisps ("细腻拉丝体积雾") curling off the emerald sink liquid!
-  const sinkSteamMats: THREE.ShaderMaterial[] = [];
-  const steamSpecs: Array<[number, number, number, number, number, number]> = [
-    [0.0, counterY + 0.26, waterCenterZ, 0.50, 0.44, 0.0],
-    [-0.08, counterY + 0.30, waterCenterZ - 0.04, 0.46, 0.46, 0.62],
-    [0.08, counterY + 0.28, waterCenterZ + 0.04, 0.44, 0.42, -0.68],
-    [0.0, counterY + 0.33, 0.24, 0.50, 0.50, 1.48],
-  ];
-  steamSpecs.forEach(([sx, sy, sz, sw, sh, ry], idx) => {
-    const tex = idx % 2 === 0 ? textures.steamWispy : textures.steamWispyAlt;
-    const sm = createVolumetricSteamMaterial(tex, 3.1 + idx * 1.9, 0.22);
-    sinkSteamMats.push(sm);
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh, 6, 8), sm);
-    mesh.position.set(sx, sy, sz);
-    mesh.rotation.y = ry;
-    vanityGroup.add(mesh);
-  });
-
-  // Antique carved-brass framed oval wall mirror above the vanity (with edge-condensation fog mask!)
-  const mirrorFrame = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.026, 14, 40), brassMat);
-  mirrorFrame.scale.set(0.86, 1.24, 0.55);
-  mirrorFrame.position.set(0, 1.58, 0.022);
-  vanityGroup.add(mirrorFrame);
-
-  const mirrorMat = mats.plain(
-    {
-      color: 0xd0e2dc,
-      roughness: 0.55,
-      roughnessMap: textures.mirrorFogMask,
-      metalness: 0.90,
-      envMapIntensity: 1.35,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.14,
-    },
-    0.45,
-  );
-  const mirrorGlass = new THREE.Mesh(new THREE.CircleGeometry(0.31, 36), mirrorMat);
-  mirrorGlass.scale.set(0.86, 1.24, 1);
-  mirrorGlass.position.set(0, 1.58, 0.018);
-  vanityGroup.add(mirrorGlass);
-
-  // Warm antique brass frosted-glass wall sconce lantern above the mirror (INTERACTIVE #7)
-  const sconceInteractGroup = new THREE.Group();
-  vanityGroup.add(sconceInteractGroup);
-
-  const sconceBack = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.060, 0.022, 18), brassMat);
-  sconceBack.rotation.x = Math.PI / 2;
-  sconceBack.position.set(0, 2.04, 0.012);
-  sconceInteractGroup.add(sconceBack);
-
-  const sconceArm = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.11, 10), brassMat);
-  sconceArm.rotation.x = Math.PI / 2;
-  sconceArm.position.set(0, 2.04, 0.062);
-  sconceInteractGroup.add(sconceArm);
-
-  const sconceGlobeMat = mats.plain(
-    {
-      color: 0xfff0cc,
-      emissive: 0xffb858,
-      emissiveIntensity: 1.65,
-      roughness: 1.0,
-      roughnessMap: textures.frostedGlassOrm,
-      metalness: 0.0,
-      clearcoat: 0.25,
-      clearcoatRoughness: 0.22,
-    },
-    0.5,
-  );
-  const sconceGlobe = new THREE.Mesh(new THREE.SphereGeometry(0.062, 18, 16), sconceGlobeMat);
-  sconceGlobe.scale.set(1.0, 1.18, 1.0);
-  sconceGlobe.position.set(0, 2.00, 0.118);
-  sconceInteractGroup.add(sconceGlobe);
-
-  const sconceLight = new THREE.PointLight(0xffbc68, 2.05, 5.2, 1.65);
-  sconceLight.position.set(0, 1.96, 0.24);
-  vanityGroup.add(sconceLight);
-
-  return {
-    vanityGroup,
-    sinkWater,
-    sinkStream,
-    sinkWaterMat,
-    sinkStreamMat,
-    sinkSteamMats,
-    sinkSurfaceFogMats,
-    faucetInteractGroup,
-    sconceInteractGroup,
-    sconceGlobeMat,
-    sconceLight,
-  };
-}
-
-/**
- * Builds the Back-Wall Carved Teak Louvered Window Shutters ("背后墙壁的百叶窗") with 14 real 3D slats per leaf!
- */
-function buildBackLouveredShutters(
-  louverWoodMat: THREE.MeshStandardMaterial,
-  brassMat: THREE.MeshStandardMaterial,
-  windowFogTex: THREE.Texture,
-): { group: THREE.Group; rig: LouverShutterRig } {
-  const group = new THREE.Group();
-  const { backZ, winHalfW, winMinY, winMaxY } = BATH_ROOM_DIMS;
-  const winW = winHalfW * 2;
-  const winH = winMaxY - winMinY;
-  const winCy = (winMinY + winMaxY) * 0.5;
-  const frameDepth = 0.24;
-  const frameThick = 0.098;
-
-  // Deep architectural teak window jambs, stepped architrave casing, header, and wet sloped sill
-  const topFrame = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.2, frameThick, frameDepth), louverWoodMat);
-  topFrame.position.set(0, winMaxY + frameThick * 0.5, backZ - frameDepth * 0.22);
-  topFrame.castShadow = true;
-  topFrame.receiveShadow = true;
-  group.add(topFrame);
-
-  // Inner stepped crown bead trim along header
-  const headerTrim = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.5, 0.032, 0.048), louverWoodMat);
-  headerTrim.position.set(0, winMaxY + frameThick + 0.014, backZ + 0.036);
-  group.add(headerTrim);
-
-  // Projecting weathered sill with rounded front bullnose & water-drip apron underneath
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.7, 0.068, frameDepth + 0.13), louverWoodMat);
-  sill.position.set(0, winMinY - 0.032, backZ - frameDepth * 0.12 + 0.048);
-  sill.castShadow = true;
-  sill.receiveShadow = true;
-  group.add(sill);
-
-  const sillApron = new THREE.Mesh(new THREE.BoxGeometry(winW + frameThick * 2.1, 0.046, 0.032), louverWoodMat);
-  sillApron.position.set(0, winMinY - 0.082, backZ + 0.024);
-  group.add(sillApron);
-
-  for (const sx of [-1, 1]) {
-    const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameThick, winH + frameThick, frameDepth), louverWoodMat);
-    jamb.position.set(sx * (winHalfW + frameThick * 0.5), winCy, backZ - frameDepth * 0.22);
-    jamb.receiveShadow = true;
-    group.add(jamb);
-    // Stepped inner casing trim strip
-    const casing = new THREE.Mesh(new THREE.BoxGeometry(0.034, winH + frameThick * 1.4, 0.032), louverWoodMat);
-    casing.position.set(sx * (winHalfW + frameThick + 0.014), winCy, backZ + 0.032);
-    group.add(casing);
-  }
-
-  // Translucent unevenly-fogged mirror-reflective window glass material (clear drip trails show crisp mirror reflection!)
-  const mirrorFogGlassMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    uniforms: {
-      uFogMap: { value: windowFogTex },
-    },
-    vertexShader: `
-      varying vec2 vUv;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-      void main() {
-        vUv = uv;
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vNormalW = normalize(mat3(modelMatrix) * normal);
-        vViewDir = normalize(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uFogMap;
-      varying vec2 vUv;
-      varying vec3 vNormalW;
-      varying vec3 vViewDir;
-
-      void main() {
-        vec4 fogSample = texture2D(uFogMap, vUv);
-        float fogDensity = fogSample.a;
-
-        // Grazing Fresnel mirror reflection (stronger on oblique open shutter angle & clear drip trails!)
-        float ndotv = abs(dot(normalize(vNormalW), normalize(vViewDir)));
-        float fresnel = pow(1.0 - ndotv, 2.35);
-        float clearGlass = 1.0 - fogDensity * 0.72;
-
-        // Reflected interior bathhouse ambiance: warm vanity sconce glow on right + emerald tub glow below + cool skylight above
-        vec3 reflCol = mix(vec3(0.24, 0.44, 0.40), vec3(0.76, 0.88, 0.86), vUv.y * 0.75 + 0.15);
-        float warmSconce = exp(-pow((vUv.x - 0.78) * 2.6, 2.0) - pow((vUv.y - 0.56) * 2.8, 2.0));
-        float tubEmerald = exp(-pow((vUv.y - 0.18) * 3.4, 2.0)) * 0.55;
-        reflCol += vec3(0.95, 0.76, 0.48) * warmSconce * 0.65;
-        reflCol += vec3(0.22, 0.72, 0.62) * tubEmerald;
-
-        // Uneven milky condensation mist tinted softly by rainforest light
-        vec3 fogCol = vec3(0.74, 0.85, 0.83);
-        float mirrorAmt = (0.14 + 0.58 * fresnel) * clearGlass;
-        float mistAmt = fogDensity * 0.34;
-        float alpha = clamp(mistAmt + mirrorAmt * 0.85, 0.06, 0.62);
-        vec3 finalCol = mix(reflCol, fogCol, clamp(mistAmt / max(0.01, mistAmt + mirrorAmt), 0.0, 1.0));
-        gl_FragColor = vec4(finalCol, alpha);
-      }
-    `,
-  });
-
-  // Left & Right hinged wooden louvered shutter leaves
-  const leafW = winHalfW - 0.015;
-  const leafH = winH - 0.025;
-  const stileW = 0.072;
-  const slats: THREE.Mesh[] = [];
-
-  const buildShutterLeaf = (side: -1 | 1): THREE.Group => {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * (winHalfW - 0.008), winCy, backZ + 0.035);
-
-    const leaf = new THREE.Group();
-    leaf.position.set(-side * leafW * 0.5, 0, 0);
-    pivot.add(leaf);
-
-    // Outer mortised wooden stiles & chamfered inner rabbet beads
-    for (const sx of [-leafW * 0.5 + stileW * 0.5, leafW * 0.5 - stileW * 0.5]) {
-      const stile = new THREE.Mesh(new THREE.BoxGeometry(stileW, leafH, 0.048), louverWoodMat);
-      stile.position.set(sx, 0, 0);
-      stile.castShadow = true;
-      stile.receiveShadow = true;
-      leaf.add(stile);
-      // Inner recessed molding bead strip
-      const bead = new THREE.Mesh(new THREE.BoxGeometry(0.014, leafH - 0.14, 0.054), louverWoodMat);
-      bead.position.set(sx + (sx < 0 ? stileW * 0.5 : -stileW * 0.5), 0, 0);
-      leaf.add(bead);
-    }
-    // Top, middle lock rail, and wider bottom kick-rail (authentic vintage carpentry proportions!)
-    const railSpecs: Array<[number, number]> = [
-      [leafH * 0.5 - 0.048, 0.072],
-      [0.0, 0.082],
-      [-leafH * 0.5 + 0.062, 0.098],
-    ];
-    for (const [ry, rh] of railSpecs) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(leafW - stileW * 1.35, rh, 0.048), louverWoodMat);
-      rail.position.set(0, ry, 0);
-      rail.receiveShadow = true;
-      leaf.add(rail);
-    }
-
-    // Translucent unevenly-fogged mirror-reflective glass pane inset into back sash rabbet of each shutter leaf!
-    const glassW = leafW - stileW * 1.85;
-    const glassH = leafH - 0.22;
-    const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(glassW, glassH), mirrorFogGlassMat);
-    glassPane.position.set(0, 0, -0.024);
-    glassPane.renderOrder = 4;
-    leaf.add(glassPane);
-
-    // 14 continuous elliptical airfoil 3D tilting louver slats + brass tilt-rod staples!
-    const slatW = leafW - stileW * 1.95;
-    const slatGeo = createAirfoilSlatGeometry(slatW);
-    const stapleGeo = new THREE.TorusGeometry(0.006, 0.0018, 6, 10);
-    for (const section of [-1, 1]) {
-      const secBase = section * (leafH * 0.24);
-      for (let k = 0; k < 7; k++) {
-        const sy = secBase + (k - 3) * 0.095;
-        const slat = new THREE.Mesh(slatGeo, louverWoodMat);
-        slat.position.set(0, sy, 0.002);
-        slat.rotation.x = 0.22;
-        leaf.add(slat);
-        slats.push(slat);
-
-        // Tiny antique brass staple linking each slat to the central tilt control rod
-        const staple = new THREE.Mesh(stapleGeo, brassMat);
-        staple.position.set(0, sy, 0.025);
-        leaf.add(staple);
-      }
-    }
-
-    // Central wooden tilt control rod with turned finial ends
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, leafH - 0.20, 10), louverWoodMat);
-    rod.position.set(0, 0, 0.032);
-    leaf.add(rod);
-
-    // Antique brass shutter pull ring & backplate + sliding barrel latch bolt on center meeting stile
-    const escutcheon = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.072, 0.008), brassMat);
-    escutcheon.position.set(-side * (leafW * 0.5 - 0.042), -0.015, 0.028);
-    leaf.add(escutcheon);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.015, 12, 10), brassMat);
-    knob.position.set(-side * (leafW * 0.5 - 0.042), -0.015, 0.042);
-    leaf.add(knob);
-    if (side === -1) {
-      // Sliding brass barrel bolt lock mounted across center lock rail
-      const boltBar = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.085, 8), brassMat);
-      boltBar.rotation.z = Math.PI / 2;
-      boltBar.position.set(leafW * 0.5 - 0.032, 0.032, 0.032);
-      leaf.add(boltBar);
-    }
-
-    // 3 weathered antique brass butterfly hinge plates with visible knuckle barrels & screw heads
-    for (const hy of [-leafH * 0.37, 0.0, leafH * 0.37]) {
-      const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.076, 10), brassMat);
-      hingePin.position.set(side * (leafW * 0.5 - 0.004), hy, 0.022);
-      leaf.add(hingePin);
-      const hingeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.005), brassMat);
-      hingeLeaf.position.set(side * (leafW * 0.5 - 0.024), hy, 0.026);
-      leaf.add(hingeLeaf);
-      for (const sdy of [-0.020, 0.020]) {
-        const screw = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 6, 6), brassMat);
-        screw.position.set(side * (leafW * 0.5 - 0.028), hy + sdy, 0.029);
-        leaf.add(screw);
-      }
-    }
-
-    return pivot;
-  };
-
-  const leftPivot = buildShutterLeaf(-1);
-  const rightPivot = buildShutterLeaf(1);
-  group.add(leftPivot, rightPivot);
-
-  return { group, rig: { leftPivot, rightPivot, slats } };
-}
-
-/**
- * Builds the complete central one-point perspective Palm Bath 3D architectural sanctuary.
- */
 export function buildPalmBathScene(
   textures: PalmBathTextureSet,
-  initialBakedMaps: PalmBathBakedMaps,
+  fittings: Fittings,
 ): PalmBathSceneController {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x162b23);
   scene.fog = new THREE.FogExp2(0x3a524b, 0.044);
-  scene.environment = initialBakedMaps.envMap;
 
-  // Strict Central One-Point Perspective Camera ("正常中点透视", centered at x=0 looking straight along -Z!)
+  // Slightly off-axis compact camera framing.
   const camera = new THREE.PerspectiveCamera(45, 1.5, 0.1, 30);
-  const DEFAULT_CAM_POS = new THREE.Vector3(0, 1.62, 3.38);
-  const DEFAULT_CAM_LOOK = new THREE.Vector3(0, 1.02, -1.65);
+  const DEFAULT_CAM_POS = new THREE.Vector3(-.33, 1.56, 3.27);
+  const DEFAULT_CAM_LOOK = new THREE.Vector3(.16, 1.01, -1.36);
   camera.position.copy(DEFAULT_CAM_POS);
   camera.lookAt(DEFAULT_CAM_LOOK);
 
@@ -1653,19 +758,17 @@ export function buildPalmBathScene(
   const depth = frontZ - backZ;
   const midZ = (backZ + frontZ) * 0.5;
 
-  // Calibrated PBR Material Library (wires all 67 albedo + OpenGL normal + packed ORM maps + 12-bounce 3D GI)
-  const mats = new PalmBathMaterialLibrary(textures, initialBakedMaps);
+  // Original packed surface materials are shared with the new fittings.
+  const mats = new PalmBathMaterialLibrary(textures);
 
-  // Worn antique cast-iron porcelain enamel (ZERO greasy clearcoat — ORM roughness 0.27..0.85 drives matte wear & grime!)
+  // Enamel over cast iron
   const porcelainMat = mats.pbr('porcelain', {
-    color: 0xdce6ee,
-    normalStrength: 0.95,
-    clearcoat: 0.06,
-    clearcoatRoughness: 0.44,
+    color: 0xfffbef,
+    normalStrength: 0.44,
+    roughness: .68,
+    clearcoat: 0.38,
+    clearcoatRoughness: 0.18,
     envMapIntensity: 0.46,
-    lightMap: initialBakedMaps.propLightMap,
-    lightMapIntensity: 0.34,
-    giStrength: 0.34,
   });
 
   const brassMat = mats.pbr('brass', {
@@ -1673,7 +776,6 @@ export function buildPalmBathScene(
     clearcoat: 0.06,
     clearcoatRoughness: 0.38,
     envMapIntensity: 1.15,
-    giStrength: 0.45,
   });
 
   const brushedBrassMat = mats.pbr('brushedBrass', {
@@ -1681,7 +783,6 @@ export function buildPalmBathScene(
     clearcoat: 0.06,
     clearcoatRoughness: 0.38,
     envMapIntensity: 1.18,
-    giStrength: 0.42,
   });
 
   const pewterMat = mats.pbr('pewter', {
@@ -1689,17 +790,6 @@ export function buildPalmBathScene(
     clearcoat: 0.08,
     clearcoatRoughness: 0.35,
     envMapIntensity: 1.12,
-    giStrength: 0.45,
-  });
-
-  const louverWoodMat = mats.pbr('louver', {
-    normalStrength: 0.90,
-    clearcoat: 0.03,
-    clearcoatRoughness: 0.56,
-    envMapIntensity: 0.32,
-    lightMap: initialBakedMaps.propLightMap,
-    lightMapIntensity: 0.48,
-    giStrength: 0.55,
   });
 
   const wainscotWoodMat = mats.pbr('wainscot', {
@@ -1707,79 +797,29 @@ export function buildPalmBathScene(
     clearcoat: 0.04,
     clearcoatRoughness: 0.54,
     envMapIntensity: 0.34,
-    lightMap: initialBakedMaps.propLightMap,
-    lightMapIntensity: 0.48,
-    giStrength: 0.55,
   });
 
-  const lmScale = initialBakedMaps.lightMapScale ?? 1.15;
-
-  // Track architectural materials for seamless live 12-bounce lightmap swapping & GI inspection toggle
-  const lightmappedWalls: {
-    back: THREE.MeshPhysicalMaterial;
-    left: THREE.MeshPhysicalMaterial;
-    right: THREE.MeshPhysicalMaterial;
-    floor: THREE.MeshPhysicalMaterial;
-    ceiling: THREE.MeshPhysicalMaterial;
-    props: THREE.MeshPhysicalMaterial[];
-  } = {
-    back: mats.pbr('wallTile', {
-      color: 0xeaf2f0,
-      normalStrength: 0.96,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 0.46,
-      lightMap: initialBakedMaps.backWallLightMap,
-      lightMapIntensity: lmScale * 1.12,
-      volumeGi: false,
-    }),
-    left: mats.pbr('wallTile', {
-      color: 0xeaf2f0,
-      repeat: [2.4, 1.4],
-      normalStrength: 0.96,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 0.45,
-      lightMap: initialBakedMaps.leftWallLightMap,
-      lightMapIntensity: lmScale * 1.12,
-      volumeGi: false,
-    }),
-    right: mats.pbr('wallTile', {
-      color: 0xeaf2f0,
-      repeat: [2.4, 1.4],
-      normalStrength: 0.96,
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 0.46,
-      lightMap: initialBakedMaps.rightWallLightMap,
-      lightMapIntensity: lmScale * 1.12,
-      volumeGi: false,
-    }),
+  const mural=new THREE.MeshStandardMaterial({...fittings.surface('mural'),color:0xfff9ee});
+  const architecture = {
+    back:mural,left:mural,right:mural,
     floor: mats.pbr('floorSlate', {
       repeat: [2.4, 2.8],
       normalStrength: 1.18,
       clearcoat: 0.12,
       clearcoatRoughness: 0.28,
       envMapIntensity: 0.62,
-      lightMap: initialBakedMaps.floorLightMap,
-      lightMapIntensity: lmScale * 1.15,
-      volumeGi: false,
     }),
     ceiling: mats.pbr('ceiling', {
       repeat: [2.2, 2.6],
       normalStrength: 0.78,
       envMapIntensity: 0.22,
-      lightMap: initialBakedMaps.ceilingLightMap,
-      lightMapIntensity: lmScale * 1.15,
-      volumeGi: false,
     }),
-    props: [porcelainMat, louverWoodMat, wainscotWoodMat],
   };
 
   // ==================== 1. ARCHITECTURAL ROOM SHELL (ONE-POINT PERSPECTIVE) ====================
   // Wet Basalt Slate Floor
   const floorGeo = ensureUv2(new THREE.PlaneGeometry(halfW * 2, depth));
-  const floorMesh = new THREE.Mesh(floorGeo, lightmappedWalls.floor);
+  const floorMesh = new THREE.Mesh(floorGeo, architecture.floor);
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(0, 0, midZ);
   floorMesh.receiveShadow = true;
@@ -1813,9 +853,11 @@ export function buildPalmBathScene(
 
   // Coffered Lime-Plaster Ceiling + Converging Teak Perspective Ceiling Beams!
   const ceilGeo = ensureUv2(new THREE.PlaneGeometry(halfW * 2, depth));
-  const ceilMesh = new THREE.Mesh(ceilGeo, lightmappedWalls.ceiling);
+  const ceilMesh = new THREE.Mesh(ceilGeo, architecture.ceiling);
   ceilMesh.rotation.x = Math.PI / 2;
   ceilMesh.position.set(0, height, midZ);
+  ceilMesh.castShadow=true;
+  ceilMesh.material.shadowSide=THREE.DoubleSide;
   scene.add(ceilMesh);
 
   for (const bx of [-halfW + 0.10, -1.12, 1.12, halfW - 0.10]) {
@@ -1830,23 +872,25 @@ export function buildPalmBathScene(
 
   // Left & Right Side Walls (converging symmetrically to central vanishing point!)
   const leftWallGeo = ensureUv2(new THREE.PlaneGeometry(depth, height));
-  const leftWall = new THREE.Mesh(leftWallGeo, lightmappedWalls.left);
+  const leftWall = new THREE.Mesh(leftWallGeo, architecture.left);
   leftWall.rotation.y = Math.PI / 2;
   leftWall.position.set(-halfW, height * 0.5, midZ);
-  leftWall.receiveShadow = true;
+  leftWall.castShadow=leftWall.receiveShadow=true;
   scene.add(leftWall);
 
   const rightWallGeo = ensureUv2(new THREE.PlaneGeometry(depth, height));
-  const rightWall = new THREE.Mesh(rightWallGeo, lightmappedWalls.right);
+  const rightWall = new THREE.Mesh(rightWallGeo, architecture.right);
   rightWall.rotation.y = -Math.PI / 2;
   rightWall.position.set(halfW, height * 0.5, midZ);
-  rightWall.receiveShadow = true;
+  rightWall.castShadow=rightWall.receiveShadow=true;
   scene.add(rightWall);
 
   // Back Wall built from 4 crisp panels around the central louvered window opening (ZERO z-fighting!)
   const addBackWallPiece = (x0: number, x1: number, y0: number, y1: number) => {
     const geo = createMappedWallRect(x0, x1, y0, y1, halfW, height, 0.46);
-    const mesh = new THREE.Mesh(geo, lightmappedWalls.back);
+    const mesh = new THREE.Mesh(geo, architecture.back);
+    mesh.castShadow=true;
+    mesh.material.shadowSide=THREE.DoubleSide;
     mesh.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, backZ);
     mesh.receiveShadow = true;
     scene.add(mesh);
@@ -1856,6 +900,17 @@ export function buildPalmBathScene(
   addBackWallPiece(-winHalfW, winHalfW, 0, winMinY);
   addBackWallPiece(-winHalfW, winHalfW, winMaxY, height);
 
+  // Keep the horizon at the same height across the cutout and both corners.
+  for(const wall of scene.children){
+    if(!(wall instanceof THREE.Mesh)||wall.material!==mural)continue;
+    const geo=wall.geometry,uv=geo.attributes.uv;
+    wall.updateMatrixWorld();
+    for(let i=0;i<uv.count;i++){
+      const p=new THREE.Vector3().fromBufferAttribute(geo.attributes.position,i).applyMatrix4(wall.matrixWorld);
+      const distance=wall===rightWall ? p.z-backZ+halfW*2 : wall===leftWall ? backZ-p.z : p.x+halfW;
+      uv.setXY(i,distance/4.84+.08,(p.y-.73)/2.39);
+    }
+  }
   // Source-Engine Dark Oiled Vertical Teak Wainscoting & Continuous Ogee Chair-Rail Moldings!
   const wainH = 0.86;
   const wainPanelMat = mats.pbr('wainscot', {
@@ -1864,9 +919,6 @@ export function buildPalmBathScene(
     clearcoat: 0.16,
     clearcoatRoughness: 0.42,
     envMapIntensity: 0.44,
-    lightMap: initialBakedMaps.propLightMap,
-    lightMapIntensity: 0.46,
-    giStrength: 0.52,
   });
   const backWain = new THREE.Mesh(new THREE.BoxGeometry(halfW * 2, wainH, 0.032), wainPanelMat);
   backWain.position.set(0, wainH * 0.5, backZ + 0.016);
@@ -1888,86 +940,18 @@ export function buildPalmBathScene(
     scene.add(baseBoard);
   }
 
-  // ==================== 2. BLENDER 4.2 BOTANICAL 3D RAINFOREST & CLOUD-FOREST VISTA ====================
-  // Strictly placed outside the outward-swinging louvered shutter sweep volume (hinge z = -1.865, max sweep z = -3.15)!
+  // Rain, moving foliage and grotto behind the window.
   const rainforestMats: THREE.ShaderMaterial[] = [];
   const winCy = (winMinY + winMaxY) * 0.5;
 
-  // Photorealistic misty tropical cloud-forest mountain canopy vista (z = -5.75)
+  // Far garden behind the hinged leaves.
   const rfFarMat = createRainforestLayerMaterial(textures.rainforestFar, 0.005, true);
   rainforestMats.push(rfFarMat);
-  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(10.6, 6.2, 8, 6), rfFarMat);
+  const rfFar = new THREE.Mesh(new THREE.PlaneGeometry(7.4, 4.5, 8, 6), rfFarMat);
   rfFar.position.set(0, winCy + 0.10, -5.75);
   scene.add(rfFar);
 
-  // Blender 4.2.23 LTS 3D Botanical Rainforest Diorama (curved ringed palm trunks, mossy banyan branch,
-  // aerial lianas, arched pinnate palm crowns, Alocasia elephant ears & Cyathea tree-fern rosettes,
-  // with Blender-baked overcast canopy GI & understory AO in COLOR_0!)
-  const exteriorFernColliders: Array<{
-    mesh: THREE.Group;
-    baseX: number;
-    baseZ: number;
-    radius: number;
-  }> = [];
-
-  const rainforest3DGroup = new THREE.Group();
-  scene.add(rainforest3DGroup);
-
-  const barkMat = new THREE.MeshStandardMaterial({
-    color: 0x383e26,
-    roughness: 0.88,
-    metalness: 0.0,
-    vertexColors: true,
-    envMapIntensity: 0.32,
-  });
-  const palmFrondMat = new THREE.MeshStandardMaterial({
-    map: textures.rainforestMid,
-    alphaTest: 0.34,
-    side: THREE.DoubleSide,
-    roughness: 0.52,
-    metalness: 0.0,
-    vertexColors: true,
-    envMapIntensity: 0.42,
-  });
-  const understoryMat = new THREE.MeshStandardMaterial({
-    map: textures.rainforestNear,
-    alphaTest: 0.34,
-    side: THREE.DoubleSide,
-    roughness: 0.48,
-    metalness: 0.0,
-    vertexColors: true,
-    envMapIntensity: 0.44,
-  });
-
-  const rfLoader = new GLTFLoader();
-  rfLoader.load(
-    rainforestGlbUrl,
-    (gltf) => {
-      const root = gltf.scene;
-      root.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        const n = obj.name.toLowerCase();
-        if (n.includes('trunk')) {
-          obj.material = barkMat;
-        } else if (n.includes('palm')) {
-          obj.material = palmFrondMat;
-        } else {
-          obj.material = understoryMat;
-        }
-      });
-      rainforest3DGroup.add(root);
-      ensureLightmapUvChannel(root);
-    },
-    undefined,
-    (err) => {
-      console.warn('[PalmBath] Failed to load Blender botanical rainforest GLB:', err);
-    },
-  );
-
-  // Blender 3D rainforest vertices sit strictly at z <= -3.65 (outside shutter sweep z = -3.15);
-  // keep exteriorFernColliders ready for any future close-sill foliage colliders.
-
-  // Multi-depth GPU Procedural Tropical Rain Curtains + 3-Layer Drifting Blender Cycles Volumetric Valley Mist
+  // Layered rain and mist
   // (Strictly outside the outward-swinging shutter collision arc: z <= -3.36!)
   const exteriorRainMats: THREE.ShaderMaterial[] = [];
   const exteriorRainMeshes: THREE.Mesh[] = [];
@@ -1981,9 +965,9 @@ export function buildPalmBathScene(
     opacity: number;
     seed: number;
   }> = [
-    { z: -3.36, w: 4.5, h: 2.9, cols: 44.0, speed: 3.15, slant: 0.14, opacity: 0.68, seed: 11.3 },
-    { z: -3.98, w: 5.8, h: 3.4, cols: 72.0, speed: 2.45, slant: 0.12, opacity: 0.52, seed: 37.7 },
-    { z: -4.72, w: 7.4, h: 4.2, cols: 104.0, speed: 1.85, slant: 0.10, opacity: 0.36, seed: 73.1 },
+    { z: -3.36, w: 4.5, h: 2.9, cols: 44.0, speed: 3.15, slant: 0.14, opacity: 0.23, seed: 11.3 },
+    { z: -3.98, w: 5.8, h: 3.4, cols: 72.0, speed: 2.45, slant: 0.12, opacity: 0.17, seed: 37.7 },
+    { z: -4.72, w: 7.4, h: 4.2, cols: 104.0, speed: 1.85, slant: 0.10, opacity: 0.11, seed: 73.1 },
   ];
 
   for (const rl of rainLayerSpecs) {
@@ -2036,7 +1020,7 @@ export function buildPalmBathScene(
 
           // Staggered drop speed & vertical streak density per column
           float dropSpeed = uSpeed * (0.78 + rnd1 * 0.44);
-          float yScroll = uv.y * (2.6 + rnd2 * 1.4) + uTime * dropSpeed + rnd1 * 17.0;
+          float yScroll = uv.y * (5.4 + rnd2 * 2.8) + uTime * dropSpeed + rnd1 * 17.0;
           float cellId = floor(yScroll);
           float cellY = fract(yScroll);
           float cellRnd = hash11(colId * 19.3 + cellId * 7.1 + uSeed);
@@ -2046,11 +1030,11 @@ export function buildPalmBathScene(
 
           // Soft tapered horizontal core + motion-blurred vertical droplet tail
           float centerX = 0.25 + 0.50 * hash11(colId * 5.7 + cellId * 11.3);
-          float dx = abs(colX - centerX) * 9.5;
+          float dx = abs(colX - centerX) * 22.5;
           float coreX = exp(-dx * dx);
 
           // Bright droplet head near bottom of cell (cellY ~ 0.15), wispy fading tail upward
-          float head = smoothstep(0.04, 0.16, cellY) * smoothstep(0.84, 0.14, cellY);
+          float head = smoothstep(0.04, 0.16, cellY) * (1.0-smoothstep(0.14,0.58,cellY));
           float sparkle = exp(-pow((cellY - 0.15) * 16.0, 2.0)) * 0.80;
           float streak = dropOn * coreX * (head * 0.78 + sparkle);
 
@@ -2074,7 +1058,7 @@ export function buildPalmBathScene(
     exteriorRainMeshes.push(rMesh);
   }
 
-  // 3-Layer Drifting Blender Cycles 3D Principled Volume Rainforest Valley Mist (z = -3.48, -4.22, -5.08)
+  // Drifting mist layers (z = -3.48, -4.22, -5.08)
   const exteriorMistMats: THREE.ShaderMaterial[] = [];
   const mistLayerSpecs: Array<{
     z: number;
@@ -2099,7 +1083,7 @@ export function buildPalmBathScene(
         uSunBoost: { value: 0 },
         uDriftA: { value: ml.driftA },
         uDriftB: { value: ml.driftB },
-        uOpacity: { value: ml.opacity },
+        uOpacity: { value: ml.opacity*.29 },
       },
       vertexShader: `
         varying vec2 vUv;
@@ -2148,26 +1132,8 @@ export function buildPalmBathScene(
   }
 
   // ==================== 3. BACK WALL WOODEN LOUVERED SHUTTERS (INTERACTIVE) ====================
-  const { group: shuttersGroup, rig: shutterRig } = buildBackLouveredShutters(
-    louverWoodMat,
-    brassMat,
-    textures.windowFog,
-  );
-  scene.add(shuttersGroup);
-
-  // Volumetric louvered light shafts streaming from the rainforest window across the steamy bathhouse!
-  const lightShaftMat = createLouverLightShaftMaterial(textures.steamWispy);
-  const shaftGroup = new THREE.Group();
-  for (let s = 0; s < 4; s++) {
-    const sx = -0.82 + s * 0.55;
-    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 2.95, 2, 2), lightShaftMat);
-    shaft.position.set(sx, 1.42, -0.78);
-    shaft.rotation.set(0.58, (s - 1.5) * 0.08, -0.10);
-    shaftGroup.add(shaft);
-  }
-  scene.add(shaftGroup);
-
-  // ==================== 4. HERO CENTER HORIZONTAL CLAWFOOT BATHTUB ====================
+  const windowRig=fitWindow(scene,fittings,textures,brassMat);
+  const shuttersGroup=windowRig.frame;
   const tubGroup = new THREE.Group();
   tubGroup.position.set(BATH_ROOM_DIMS.tubCenterX, 0, BATH_ROOM_DIMS.tubCenterZ);
   scene.add(tubGroup);
@@ -2337,24 +1303,8 @@ export function buildPalmBathScene(
     tubGroup.add(showerSprayGroup);
   }
 
-  // Continuous Sculpted Vintage Rubber Ducky + Dedicated Local GI & Emerald-Water Bounce Bake (INTERACTIVE!)
-  const caddyWorldPos = new THREE.Vector3(
-    BATH_ROOM_DIMS.tubCenterX + 0.36,
-    0.688,
-    BATH_ROOM_DIMS.tubCenterZ,
-  );
-  const candleWorldPos = caddyWorldPos.clone().add(new THREE.Vector3(-0.032, 0.135, 0.065));
-  const duckyWorldPos = new THREE.Vector3(
-    BATH_ROOM_DIMS.tubCenterX - 0.22,
-    BATH_ROOM_DIMS.tubWaterY - 0.012,
-    BATH_ROOM_DIMS.tubCenterZ + 0.03,
-  );
-
   const duckyGroup = buildSculptedRubberDucky(
     mats,
-    initialBakedMaps.field,
-    duckyWorldPos,
-    candleWorldPos,
     (loadedRoot) => {
       ensureLightmapUvChannel(loadedRoot);
       registerInteractive('ducky', loadedRoot);
@@ -2365,14 +1315,12 @@ export function buildPalmBathScene(
   duckyGroup.scale.setScalar(1.22);
   tubGroup.add(duckyGroup);
 
-  // Chamfered Honey-Teak Bath Caddy ("搁板") + Museum-Grade Spa Props & Dedicated Local GI + Candle Bounce Bake (INTERACTIVE!)
+  // Bath caddy and candle
   const { group: caddyGroup, candleFlame, candleLight } = buildDetailedBathCaddy(
     mats,
     textures,
     brassMat,
     brushedBrassMat,
-    initialBakedMaps.field,
-    caddyWorldPos,
   );
   caddyGroup.position.set(0.36, 0.688, 0);
   tubGroup.add(caddyGroup);
@@ -2421,30 +1369,10 @@ export function buildPalmBathScene(
   monsteraGroup.position.set(BATH_ROOM_DIMS.monsteraX, 0, BATH_ROOM_DIMS.monsteraZ);
   scene.add(monsteraGroup);
 
-  // ==================== 6. RIGHT SIDE-VIEW SCALLOPED SEASHELL VANITY SINK ("右边的洗手台（侧面）", INTERACTIVE) ====================
-  const {
-    vanityGroup,
-    sinkWater,
-    sinkStream,
-    sinkWaterMat,
-    sinkStreamMat,
-    sinkSteamMats,
-    sinkSurfaceFogMats,
-    faucetInteractGroup: sinkFaucetInteract,
-    sconceInteractGroup,
-    sconceGlobeMat,
-    sconceLight,
-  } = buildSideViewVanitySink(
-    mats,
-    textures,
-    brassMat,
-    brushedBrassMat,
-    wainscotWoodMat,
-    initialBakedMaps,
-  );
-  scene.add(vanityGroup);
+  const vanity=fitVanity(scene,fittings,textures,contactAoTex);
+  const sinkFaucetInteract=vanity.tap, sconceInteractGroup=vanity.sconce;
 
-  // ==================== 6B. BLENDER 4.2 SCULPTED WOVEN BATH RUG & LIVED-IN FLOOR CLUTTER ====================
+  // Existing Blender bath mat and floor props.
   const rugMat = mats.pbr('rug', {
     color: 0xe4ddd0,
     normalStrength: 1.35,
@@ -2453,7 +1381,7 @@ export function buildPalmBathScene(
     sheenRoughness: 0.92,
     sheenColor: new THREE.Color(0xf0eadc),
     envMapIntensity: 0.24,
-    giStrength: 0.64,
+
     vertexColors: true,
   });
   const rugFringeMat = mats.plain(
@@ -2490,7 +1418,7 @@ export function buildPalmBathScene(
     normalStrength: 1.15,
     clearcoat: 0.0,
     envMapIntensity: 0.26,
-    giStrength: 0.62,
+
     vertexColors: true,
   });
   const stoolWoodMat = mats.pbr('louver', {
@@ -2499,7 +1427,7 @@ export function buildPalmBathScene(
     clearcoat: 0.04,
     clearcoatRoughness: 0.56,
     envMapIntensity: 0.32,
-    giStrength: 0.60,
+
     vertexColors: true,
   });
   const drapedTowelMat = mats.pbr('towel', {
@@ -2510,7 +1438,7 @@ export function buildPalmBathScene(
     sheen: 0.32,
     sheenRoughness: 0.90,
     envMapIntensity: 0.22,
-    giStrength: 0.62,
+
     vertexColors: true,
   });
   const pumiceMat = mats.pbr('sponge', {
@@ -2518,7 +1446,7 @@ export function buildPalmBathScene(
     normalStrength: 1.35,
     clearcoat: 0.0,
     envMapIntensity: 0.18,
-    giStrength: 0.62,
+
     vertexColors: true,
   });
   const fallenLeafMat = mats.plain(
@@ -2622,39 +1550,51 @@ export function buildPalmBathScene(
     scene.add(puddle);
   }
 
-  // ==================== 7. LIGHTING RIG (BALANCED WITH 12-BOUNCE LINEAR HDR LIGHTMAPS) ====================
-  const hemiLight = new THREE.HemisphereLight(0xa6cbd2, 0x3b4d44, 0.68);
-  scene.add(hemiLight);
-
-  // Primary directional rainforest window key light (cool overcast daylight in rain, warm sun in sunny)
-  const windowSunLight = new THREE.DirectionalLight(0xc8e4ec, 1.35);
-  windowSunLight.position.set(0.45, 2.65, -3.2);
-  windowSunLight.target.position.set(-0.08, 0.55, 0.25);
-  windowSunLight.castShadow = true;
-  windowSunLight.shadow.mapSize.set(1024, 1024);
-  windowSunLight.shadow.camera.near = 0.5;
-  windowSunLight.shadow.camera.far = 9.0;
-  windowSunLight.shadow.camera.left = -2.8;
-  windowSunLight.shadow.camera.right = 2.8;
-  windowSunLight.shadow.camera.top = 2.8;
-  windowSunLight.shadow.camera.bottom = -1.6;
-  windowSunLight.shadow.bias = -0.0008;
-  windowSunLight.shadow.radius = 4;
-  scene.add(windowSunLight, windowSunLight.target);
-
-  // Soft upward seafoam-jade caustic bounce lights from BOTH bathtub & side vanity sink
-  const tubCausticLight = new THREE.PointLight(0x52c2a4, 0.92, 4.2, 1.75);
-  tubCausticLight.position.set(BATH_ROOM_DIMS.tubCenterX, 0.92, BATH_ROOM_DIMS.tubCenterZ);
-  scene.add(tubCausticLight);
-
-  const sinkCausticLight = new THREE.PointLight(0x58c6a8, 0.72, 2.8, 1.80);
-  sinkCausticLight.position.set(BATH_ROOM_DIMS.sinkCenterX - 0.08, 1.12, BATH_ROOM_DIMS.sinkCenterZ);
-  scene.add(sinkCausticLight);
-
-  // Soft cool-white frontal bounce fill keeping porcelain & dark slate floor lifted without harsh CG blacks
-  const frontFillLight = new THREE.PointLight(0xbcd4dc, 0.64, 7.5, 1.35);
-  frontFillLight.position.set(-0.25, 1.88, 2.55);
-  scene.add(frontFillLight);
+  const hemiLight = new THREE.HemisphereLight(0xfff9ef, 0xbb9983, 1.35);
+  // Interior surfaces use the actual depth of the shutters for sunlight.
+  scene.traverse(o=>{
+    if(o instanceof THREE.Mesh && o.material instanceof THREE.MeshStandardMaterial)
+      o.receiveShadow=true;
+  });
+  const windowSunLight = new THREE.DirectionalLight(0xffecd3, 3);
+  windowSunLight.position.set(-1.32, 3.73, -4.49);
+  windowSunLight.target.position.set(.7,.48,-.03);
+  windowSunLight.castShadow=true;
+  const shadow=windowSunLight.shadow;
+  shadow.mapSize.set(2048,2048);
+  Object.assign(shadow.camera,{near:.15,far:11,left:-3,right:3,top:3,bottom:-3});
+  shadow.camera.updateProjectionMatrix();
+  shadow.bias=-.00015;
+  shadow.normalBias=.003;
+  shadow.radius=2.6;
+  // Slight offset between the compact camera flash and the lens.
+  const flash=new THREE.SpotLight(0xfff5eb,6,9,1.08,.65,2);
+  flash.castShadow=true;
+  flash.shadow.mapSize.set(1024,1024);
+  flash.shadow.camera.near=.09;
+  flash.shadow.normalBias=.002;
+  flash.shadow.bias=-.00014;
+  flash.shadow.radius=1.6;
+  flash.position.set(-.085,.095,0);
+  flash.target.position.set(0,0,-2.3);
+  camera.add(flash,flash.target);
+  scene.add(camera,hemiLight,windowSunLight,windowSunLight.target);
+  const probeTarget=new THREE.WebGLCubeRenderTarget(128,{type:THREE.HalfFloatType,generateMipmaps:true,minFilter:THREE.LinearMipmapLinearFilter});
+  const probe=new THREE.CubeCamera(.04,15,probeTarget);
+  probe.position.set(1.8,1.08,-.115);
+  function captureMetals(renderer:THREE.WebGLRenderer){
+    vanity.mirror.visible=false;
+    probe.update(renderer,scene);
+    vanity.mirror.visible=true;
+    scene.traverse(o=>{
+      if(!(o instanceof THREE.Mesh))return;
+      const m=o.material;
+      if(m instanceof THREE.MeshStandardMaterial && (m.metalness>.45 && !m.metalnessMap || [brassMat,brushedBrassMat,pewterMat,porcelainMat].includes(m as THREE.MeshPhysicalMaterial))){
+        m.envMap=probeTarget.texture;
+        m.needsUpdate=true;
+      }
+    });
+  }
 
   // ==================== 8. WORDLESS VISUAL HOVER-HIGHLIGHT REGISTRY (7 TARGETS) ====================
   const interactiveMeshes: THREE.Object3D[] = [];
@@ -2705,13 +1645,6 @@ export function buildPalmBathScene(
         let isolated = clonedMap.get(obj.material);
         if (!isolated) {
           isolated = obj.material.clone();
-          // Preserve shared 12-bounce irradianceVolume injection on cloned MeshPhysicalMaterials
-          if (isolated instanceof THREE.MeshPhysicalMaterial) {
-            const origStrength = (obj.material.userData?.giStrength as { value: number } | undefined)?.value;
-            if (typeof origStrength === 'number' && origStrength > 0) {
-              injectVolumeGi(isolated, mats.gi, origStrength);
-            }
-          }
           clonedMap.set(obj.material, isolated);
           highlightRegistry[id].push({
             mat: isolated,
@@ -2731,76 +1664,12 @@ export function buildPalmBathScene(
   registerInteractive('caddy', caddyGroup);
   registerInteractive('monstera', monsteraGroup);
   registerInteractive('sconce', sconceInteractGroup);
-  // Also allow clicking directly on the sink water basin to toggle sink flow cleanly
-  sinkWater.userData.interactiveId = 'sink-faucet';
-  interactiveMeshes.push(sinkWater);
-
-  // Guarantee every mesh in the scene has uv1 populated for Three.js r152+ lightMap.channel = 1
-  ensureLightmapUvChannel(scene);
-
-  // ==================== 9. 12-BOUNCE GI LIGHTMAP SWAPPER & GI INSPECT MODE ====================
-  const savedAlbedos = new Map<THREE.MeshStandardMaterial, { map: THREE.Texture | null; color: THREE.Color }>();
-  const allWallMats = [
-    lightmappedWalls.back,
-    lightmappedWalls.left,
-    lightmappedWalls.right,
-    lightmappedWalls.floor,
-    lightmappedWalls.ceiling,
-    ...lightmappedWalls.props,
-  ];
-  for (const m of allWallMats) {
-    savedAlbedos.set(m, { map: m.map, color: m.color.clone() });
-  }
-
-  let giInspectActive = false;
-  const setGiInspect = (enabled: boolean) => {
-    if (giInspectActive === enabled) return;
-    giInspectActive = enabled;
-    for (const m of allWallMats) {
-      const orig = savedAlbedos.get(m);
-      if (!orig) continue;
-      if (enabled) {
-        m.map = null;
-        m.color.setHex(0xe8ecea);
-        m.lightMapIntensity = 1.36;
-      } else {
-        m.map = orig.map;
-        m.color.copy(orig.color);
-        m.lightMapIntensity =
-          m === lightmappedWalls.floor || m === lightmappedWalls.ceiling
-            ? lmScale * 1.15
-            : m === lightmappedWalls.back || m === lightmappedWalls.left || m === lightmappedWalls.right
-              ? lmScale * 1.12
-              : 0.50;
-      }
-      m.needsUpdate = true;
-    }
-  };
-
-  const applyBakedMaps = (maps: PalmBathBakedMaps) => {
-    scene.environment = maps.envMap;
-    mats.applyBakedMaps(maps);
-    lightmappedWalls.back.lightMap = maps.backWallLightMap;
-    lightmappedWalls.left.lightMap = maps.leftWallLightMap;
-    lightmappedWalls.right.lightMap = maps.rightWallLightMap;
-    lightmappedWalls.floor.lightMap = maps.floorLightMap;
-    lightmappedWalls.ceiling.lightMap = maps.ceilingLightMap;
-    for (const p of lightmappedWalls.props) {
-      p.lightMap = maps.propLightMap;
-      p.needsUpdate = true;
-    }
-    lightmappedWalls.back.needsUpdate = true;
-    lightmappedWalls.left.needsUpdate = true;
-    lightmappedWalls.right.needsUpdate = true;
-    lightmappedWalls.floor.needsUpdate = true;
-    lightmappedWalls.ceiling.needsUpdate = true;
-  };
-
   // ==================== 9B. CAMERA PRESETS & INTERACTIVE ANCHORS ====================
   const CAMERA_PRESETS: Record<PalmBathCameraPreset, { pos: [number, number, number]; look: [number, number, number]; fov: number }> = {
-    default: { pos: [0, 1.62, 3.38], look: [0, 1.02, -1.65], fov: 45 },
+    default: { pos: [-.33, 1.56, 3.27], look: [.16, 1.01, -1.36], fov: 45 },
     'tub-water': { pos: [-0.25, 1.24, 0.72], look: [-0.24, 0.60, -0.66], fov: 42 },
-    'vanity-sink': { pos: [1.14, 1.54, -0.10], look: [1.94, 0.90, -0.12], fov: 40 },
+    'vanity-sink': { pos: [.28, 1.55, .67], look: [1.89, 1.165, -.115], fov: 50 },
+    'counter': { pos: [1.04, 1.401, .354], look: [1.839, .986, -.185], fov: 45 },
     'caddy-ducky': { pos: [-0.04, 1.18, 0.42], look: [0.02, 0.68, -0.66], fov: 36 },
     'brass-faucet': { pos: [-0.28, 1.32, 0.56], look: [-1.02, 1.05, -0.72], fov: 38 },
     monstera: { pos: [-0.35, 1.25, 1.22], look: [-1.62, 1.02, -0.58], fov: 42 },
@@ -2837,77 +1706,17 @@ export function buildPalmBathScene(
     const safeDt = Math.min(0.12, Math.max(0.008, dt));
     const lerpSpeed = Math.min(1, safeDt * 9.0);
 
-    shutterOpenCurr += (state.shutterOpenTarget - shutterOpenCurr) * Math.min(1, safeDt * 7.5);
+    shutterOpenCurr=windowRig.update(safeDt,elapsed,state.shutterOpenTarget);
     const sunTarget = state.atmosphere === 'sunny' ? 1.0 : 0.0;
     sunBoostCurr += (sunTarget - sunBoostCurr) * Math.min(1, safeDt * 7.5);
     tubFlowCurr += ((state.tubFlowOn ? 1.0 : 0.0) - tubFlowCurr) * lerpSpeed;
     sinkFlowCurr += ((state.sinkFlowOn ? 1.0 : 0.0) - sinkFlowCurr) * lerpSpeed;
     const sconceActive = state.sconceOn !== false;
 
-    // 1. Animate back wooden louvered shutters & tilting 3D slats smoothly!
-    const leafSwing = shutterOpenCurr * 0.96;
-    shutterRig.leftPivot.rotation.y = leafSwing;
-    shutterRig.rightPivot.rotation.y = -leafSwing;
-    const slatAngle = 0.14 + (1 - shutterOpenCurr) * 0.92;
-    for (let i = 0; i < shutterRig.slats.length; i++) {
-      shutterRig.slats[i].rotation.x = slatAngle;
-    }
-
-    // 1B. Real-time shutter-leaf collision volume solver vs exterior tropical ferns (ZERO clipping during swing!)
-    const leafW = winHalfW - 0.015;
-    const hingeZ = backZ + 0.035;
-    const lx0 = -winHalfW + 0.008;
-    const lx1 = lx0 + leafW * Math.cos(leafSwing);
-    const lz1 = hingeZ - leafW * Math.sin(leafSwing);
-    const rx0 = winHalfW - 0.008;
-    const rx1 = rx0 - leafW * Math.cos(leafSwing);
-    const rz1 = hingeZ - leafW * Math.sin(leafSwing);
-
-    const pointToSegDist2D = (
-      px: number,
-      pz: number,
-      ax: number,
-      az: number,
-      bx: number,
-      bz: number,
-    ): number => {
-      const abx = bx - ax;
-      const abz = bz - az;
-      const lenSq = abx * abx + abz * abz;
-      const t = lenSq > 1e-6 ? Math.max(0, Math.min(1, ((px - ax) * abx + (pz - az) * abz) / lenSq)) : 0;
-      const cx = ax + abx * t;
-      const cz = az + abz * t;
-      return Math.hypot(px - cx, pz - cz);
-    };
-
-    for (let i = 0; i < exteriorFernColliders.length; i++) {
-      const col = exteriorFernColliders[i];
-      const dLeft = pointToSegDist2D(col.baseX, col.baseZ, lx0, hingeZ, lx1, lz1);
-      const dRight = pointToSegDist2D(col.baseX, col.baseZ, rx0, hingeZ, rx1, rz1);
-      const minDist = Math.min(dLeft, dRight);
-      const clearance = col.radius + 0.16; // bush radius + shutter thickness + air gap
-      const pen = Math.max(0, clearance - minDist);
-      const pushZ = -pen * 1.15;
-      const pushX = Math.sign(col.baseX || 1) * pen * 0.35;
-      const sway = Math.sin(elapsed * 1.15 + i * 1.7) * 0.025;
-      col.mesh.position.x = col.baseX + pushX;
-      col.mesh.position.z = col.baseZ + pushZ;
-      col.mesh.rotation.x = -pen * 0.42 + sway * 0.6;
-      col.mesh.rotation.z = sway;
-    }
-
-    // 2. Dynamic lighting, mist color, & volumetric rainforest light shafts
-    const openGlow = 0.34 + 0.66 * shutterOpenCurr;
-    windowSunLight.intensity = (0.85 + 1.15 * sunBoostCurr) * openGlow;
-    windowSunLight.color.setRGB(
-      0.74 + 0.24 * sunBoostCurr,
-      0.88 + 0.08 * sunBoostCurr,
-      0.94 - 0.14 * sunBoostCurr,
-    );
-    hemiLight.intensity = (0.44 + 0.22 * sunBoostCurr) * (0.72 + 0.28 * shutterOpenCurr);
-    frontFillLight.intensity = 0.34 + 0.08 * sunBoostCurr;
-    tubCausticLight.intensity = (0.46 + 0.22 * tubFlowCurr) * (0.94 + 0.06 * Math.sin(elapsed * 2.8));
-    sinkCausticLight.intensity = (0.34 + 0.16 * sinkFlowCurr) * (0.94 + 0.06 * Math.cos(elapsed * 3.2));
+    windowSunLight.intensity=(3.5+3.8*sunBoostCurr)*(.14+.86*shutterOpenCurr);
+    windowSunLight.color.set(0xd4e8ff).lerp(new THREE.Color(0xffebc5),sunBoostCurr);
+    hemiLight.intensity=.52+1.07*shutterOpenCurr+.16*sunBoostCurr;
+    flash.intensity=camera.position.x>.35?2.20:camera.position.z>3?8.7+2.1*shutterOpenCurr:1.28;
 
     // Flickering warm spa candle on the wooden bath caddy & interactive brass sconce
     const candleFlicker = state.candleOn
@@ -2915,9 +1724,7 @@ export function buildPalmBathScene(
       : 0;
     candleFlame.visible = state.candleOn;
     candleFlame.scale.set(1, 0.85 + 0.25 * Math.sin(elapsed * 11.2), 1);
-    candleLight.intensity = 0.55 * candleFlicker;
-    sconceLight.intensity = sconceActive ? 0.82 + 0.05 * Math.sin(elapsed * 2.1) : 0.0;
-    sconceGlobeMat.emissiveIntensity = sconceActive ? 1.15 : 0.05;
+    candleLight.intensity = 0.067 * candleFlicker;
 
     // Soft humid fog breathing between cool misty overcast & warm sunlit haze
     if (scene.fog instanceof THREE.FogExp2) {
@@ -2926,7 +1733,7 @@ export function buildPalmBathScene(
         0.31 + 0.14 * sunBoostCurr,
         0.30 + 0.06 * sunBoostCurr,
       );
-      scene.fog.density = 0.044 - 0.010 * sunBoostCurr + 0.010 * (1 - shutterOpenCurr);
+      scene.fog.density = 0.015 - 0.003 * sunBoostCurr + 0.010 * (1 - shutterOpenCurr);
     }
 
     // 3. Update emerald-jade churning liquid shaders (BOTH bathtub AND right side-view sink!)
@@ -2937,13 +1744,6 @@ export function buildPalmBathScene(
     tubWaterMat.uniforms.uShutterOpen.value = shutterOpenCurr;
     tubWaterMat.uniforms.uCandleGlow.value = state.candleOn ? 1.0 : 0.0;
 
-    sinkWaterMat.uniforms.uTime.value = elapsed + 1.3;
-    sinkWaterMat.uniforms.uFlow.value = sinkFlowCurr;
-    sinkWaterMat.uniforms.uSunBoost.value = sunBoostCurr;
-    sinkWaterMat.uniforms.uShutterOpen.value = shutterOpenCurr;
-    sinkWaterMat.uniforms.uCandleGlow.value = sconceActive ? 1.0 : 0.2;
-    sinkWaterMat.uniforms.uHighlight.value = highlightAmount['sink-faucet'] * 0.35;
-
     // 4. Pouring water streams & delicate sparkling rain-shower threads
     tubStreamMat.uniforms.uTime.value = elapsed;
     tubStreamMat.uniforms.uFlow.value = tubFlowCurr;
@@ -2953,36 +1753,18 @@ export function buildPalmBathScene(
     showerStreamMat.uniforms.uFlow.value = tubFlowCurr * 0.72;
     showerSprayGroup.visible = tubFlowCurr > 0.02;
 
-    sinkStreamMat.uniforms.uTime.value = elapsed * 1.1;
-    sinkStreamMat.uniforms.uFlow.value = sinkFlowCurr;
-    sinkStream.visible = sinkFlowCurr > 0.02;
-
     // 5. Low-lying surface mist blankets + delicate silky rising steam wisps + louver light shafts!
     for (const fm of tubSurfaceFogMats) {
       fm.uniforms.uTime.value = elapsed;
-      fm.uniforms.uDensity.value = 0.85 + 0.35 * tubFlowCurr;
-      fm.uniforms.uSunBoost.value = sunBoostCurr;
-    }
-    for (const fm of sinkSurfaceFogMats) {
-      fm.uniforms.uTime.value = elapsed + 1.1;
-      fm.uniforms.uDensity.value = 0.88 + 0.38 * sinkFlowCurr;
+      fm.uniforms.uDensity.value = 0.035 + 0.038 * tubFlowCurr;
       fm.uniforms.uSunBoost.value = sunBoostCurr;
     }
     for (const sm of tubSteamMats) {
       sm.uniforms.uTime.value = elapsed;
-      sm.uniforms.uDensityBoost.value = 0.78 + 0.38 * tubFlowCurr;
+      sm.uniforms.uDensityBoost.value = 0.018 + 0.037 * tubFlowCurr;
       sm.uniforms.uSunBoost.value = sunBoostCurr;
       sm.uniforms.uShutterOpen.value = shutterOpenCurr;
     }
-    for (const sm of sinkSteamMats) {
-      sm.uniforms.uTime.value = elapsed + 0.9;
-      sm.uniforms.uDensityBoost.value = 0.82 + 0.40 * sinkFlowCurr;
-      sm.uniforms.uSunBoost.value = sunBoostCurr;
-      sm.uniforms.uShutterOpen.value = shutterOpenCurr;
-    }
-    lightShaftMat.uniforms.uTime.value = elapsed;
-    lightShaftMat.uniforms.uShutterOpen.value = shutterOpenCurr;
-    lightShaftMat.uniforms.uSunBoost.value = sunBoostCurr;
 
     // 6. Swaying deep emerald rainforest canopy + tropical rainfall streaks outside window
     for (const rm of rainforestMats) {
@@ -3017,7 +1799,7 @@ export function buildPalmBathScene(
 
     // 8. Smooth, refined wordless visual hover-highlight glow on interactive 3D targets ONLY (zero text!)
     (Object.keys(highlightRegistry) as PalmBathInteractiveId[]).forEach((id) => {
-      const target = state.hoveredId === id ? 1.0 : 0.0;
+      const target = state.hoveredId === id ? .22 : 0.0;
       highlightAmount[id] += (target - highlightAmount[id]) * Math.min(1, safeDt * 14.0);
       const amt = highlightAmount[id];
       const glow = highlightGlowColor[id];
@@ -3031,9 +1813,13 @@ export function buildPalmBathScene(
         }
       }
     });
+    vanity.update(sinkFlowCurr,elapsed,sconceActive);
   };
 
   const dispose = () => {
+    vanity.dispose();
+    probeTarget.dispose();
+    scene.traverse(o=>{if(o instanceof THREE.Light)o.dispose()});
     contactAoTex.dispose();
     mats.dispose();
     scene.traverse((obj) => {
@@ -3051,8 +1837,7 @@ export function buildPalmBathScene(
     scene,
     camera,
     interactiveMeshes,
-    applyBakedMaps,
-    setGiInspect,
+    captureMetals,
     setCameraPreset,
     getInteractiveAnchorWorld,
     update,
