@@ -1,0 +1,9 @@
+schema_version = "1.0.0"
+id = "palm_water"
+version = "1.0.0"
+name = "Palm Water"
+tagline = "Tune bath water, ripples and steam in the Palm Bath scene"
+maintainer = "Palm Bath contributors"
+type = "add-on"
+blender_version_min = "5.0.0"
+license = ["SPDX:GPL-3.0-or-later"]

@@ -10,9 +10,25 @@ for (const [key, gain, roughness, contrast] of [
   ['patina', 0.81, 0.48, 0.31],
   ['kiln', 0.62, 0.21, 0.35],
   ['mural', 0.14, 0.8, 0.06],
+  ['strand', 0.18, 0.78, 0.1],
+  ['terry', 1.65, 0.91, 0.17],
+  ['duck', 0.55, 0.36, 0.18],
+  ['stool', 0.88, 0.48, 0.25],
+  ['bowl', 0.87, 0.38, 0.26],
+  ['cedar', 0.58, 0.42, 0.2],
+  ['lagoon', 0.15, 0.35, 0.1],
+  ['oil', 0.22, 0.48, 0.14],
+  ['salt', 1.42, 0.58, 0.27],
 ]) {
   const w = key === 'mural' ? 1152 : 768,
-    h = key === 'mural' ? 384 : ['tuft', 'kiln', 'patina'].includes(key) ? w / 2 : w,
+    h =
+      key === 'mural'
+        ? 384
+        : ['strand', 'oil', 'lagoon'].includes(key)
+          ? 512
+          : ['tuft', 'kiln', 'patina', 'cedar'].includes(key)
+            ? w / 2
+            : w,
     root = 'public/palm/' + key;
   if (process.argv.length > 2 && !process.argv.slice(2).includes(key)) continue;
   const data = execFileSync('convert', [

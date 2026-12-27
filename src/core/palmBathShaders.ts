@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Custom GLSL shaders for the photorealistic early-CG Palm Bath sanctuary:
- *  1. Pixel-faithful emerald-jade churning mineral liquid with billowing frothy underwater clouds (matching reference image)
+ *  1. Refracting water with capillary waves in metres
  *  2. Delicate silky fibrous volumetric steam with optical light scattering & refraction (细腻拉丝体积雾 + 雾气光线折射)
  *  3. Volumetric wooden-louver rainforest light shafts refracted through rising bath mist
  *  4. Aerated shimmering translucent pouring water stream
@@ -16,187 +16,95 @@ export interface EmeraldLiquidOptions {
   isSink?: boolean;
 }
 
-export function createEmeraldLiquidMaterial(opts: EmeraldLiquidOptions): THREE.ShaderMaterial {
-  const isSink = opts.isSink ? 1.0 : 0.0;
-  return new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: true,
-    side: THREE.FrontSide,
-    uniforms: {
-      uSwirlMap: { value: opts.swirlTex },
-      uTime: { value: 0 },
-      uFlow: { value: 1.0 },
-      uPourUV: { value: new THREE.Vector2(opts.pourUV[0], opts.pourUV[1]) },
-      uDuckyUV: { value: new THREE.Vector2(opts.duckyUV?.[0] ?? -5, opts.duckyUV?.[1] ?? -5) },
-      uDuckyPulse: { value: 0 },
-      uSunBoost: { value: 0.35 },
-      uShutterOpen: { value: 1.0 },
-      uCandleGlow: { value: 1.0 },
-      uIsSink: { value: isSink },
-      uHighlight: { value: 0 },
-    },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uFlow;
-      uniform vec2 uPourUV;
-      uniform vec2 uDuckyUV;
-      uniform float uDuckyPulse;
-      uniform float uIsSink;
-
-      varying vec2 vUv;
-      varying vec3 vWorldPos;
-      varying vec3 vNormal;
-      varying float vWaveH;
-
-      void main() {
-        vUv = uv;
-        vec3 pos = position;
-
-        float dPour = length(uv - uPourUV);
-        float dDuck = length(uv - uDuckyUV);
-
-        // Gentle capillary waves + concentric pour ripples + ducky splash ring
-        float ripplePour = sin(dPour * (uIsSink > 0.5 ? 42.0 : 34.0) - uTime * 7.8)
-          * exp(-dPour * 4.2) * (0.0042 + 0.0055 * uFlow);
-        float rippleDuck = sin(dDuck * 38.0 - uTime * 6.4)
-          * exp(-dDuck * 5.0) * (0.0018 + 0.009 * uDuckyPulse);
-        float gentleSwell =
-          sin(uv.x * 11.0 + uTime * 1.65) * cos(uv.y * 9.0 - uTime * 1.25) * 0.0032;
-
-        float h = (ripplePour + rippleDuck + gentleSwell) * (uIsSink > 0.5 ? 0.52 : 1.0);
-        // PlaneGeometry rotated -PI/2 around X uses local +Z as world +Y
-        pos.z += h;
-        vWaveH = h;
-
-        // Analytic perturbed normal for crisp Fresnel specular water glints
-        float eps = 0.015;
-        float hx =
-          sin(length(uv + vec2(eps, 0.0) - uPourUV) * 34.0 - uTime * 7.8) * exp(-dPour * 4.0) * 0.006 * (0.4 + uFlow)
-          + cos((uv.x + eps) * 11.0 + uTime * 1.65) * 0.008;
-        float hy =
-          sin(length(uv + vec2(0.0, eps) - uPourUV) * 34.0 - uTime * 7.8) * exp(-dPour * 4.0) * 0.006 * (0.4 + uFlow)
-          - sin((uv.y + eps) * 9.0 - uTime * 1.25) * 0.008;
-        vec3 localN = normalize(vec3(-hx * 16.0, -hy * 16.0, 1.0));
-        vNormal = normalize(mat3(modelMatrix) * localN);
-
-        vec4 wp = modelMatrix * vec4(pos, 1.0);
-        vWorldPos = wp.xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uSwirlMap;
-      uniform float uTime;
-      uniform float uFlow;
-      uniform vec2 uPourUV;
-      uniform vec2 uDuckyUV;
-      uniform float uDuckyPulse;
-      uniform float uSunBoost;
-      uniform float uShutterOpen;
-      uniform float uCandleGlow;
-      uniform float uIsSink;
-      uniform float uHighlight;
-
-      varying vec2 vUv;
-      varying vec3 vWorldPos;
-      varying vec3 vNormal;
-      varying float vWaveH;
-
-      void main() {
-        vec2 centered = vUv * 2.0 - 1.0;
-        float edgeRad = length(centered);
-
-        // Vector away from faucet pour impact point so underwater foam clouds billow outward!
-        vec2 toPour = vUv - uPourUV;
-        float dPour = length(toPour);
-        vec2 radialDir = dPour > 0.001 ? (toPour / dPour) : vec2(0.0, 1.0);
-
-        // 3 domain-warped octaves sampling our seamless emerald-jade swirling bubble map
-        float t = uTime;
-        vec2 flowDrift = radialDir * (-t * (0.045 + 0.055 * uFlow));
-        vec2 uvA = vUv * (uIsSink > 0.5 ? 1.55 : 2.15) + flowDrift + vec2(sin(t * 0.31) * 0.04, t * 0.024);
-        vec3 sampA = texture2D(uSwirlMap, uvA).rgb;
-
-        vec2 warp = (sampA.rg - 0.5) * 0.16;
-        vec2 uvB = vUv * (uIsSink > 0.5 ? 2.45 : 3.20) - flowDrift * 0.65 + warp + vec2(-t * 0.032, cos(t * 0.42) * 0.05);
-        vec3 sampB = texture2D(uSwirlMap, uvB).rgb;
-
-        vec2 uvC = vUv * 4.4 + warp * 1.4 + vec2(t * 0.048, -t * 0.038);
-        vec3 sampC = texture2D(uSwirlMap, uvC).rgb;
-
-        // Billowing frothy underwater bubble plume concentrated beneath & spreading from the pouring faucet (exact reference look!)
-        float plumeMask = exp(-dPour * (uIsSink > 0.5 ? 2.15 : 1.95)) * (0.48 + 0.62 * uFlow);
-        float churnNoise = clamp(sampA.r * 0.52 + sampB.r * 0.48, 0.0, 1.0);
-        float lacyFoam = smoothstep(0.42, 0.84, sampB.g * 0.55 + sampC.r * 0.45);
-        float bubbleCloud = clamp(
-          plumeMask * (0.58 + 0.72 * churnNoise) + smoothstep(0.56, 0.88, churnNoise) * 0.46,
-          0.0,
-          1.0
-        );
-
-        // Exact mineral jade-emerald color palette matching /home/antigravity/image.png:
-        // Deep luminous jade -> vivid translucent mint-emerald -> silky milky ice-cyan froth (B > G)
-        vec3 deepJade = vec3(0.08, 0.44, 0.34);
-        vec3 midEmerald = vec3(0.18, 0.62, 0.48);
-        vec3 milkySeafoam = vec3(0.58, 0.78, 0.83);
-        vec3 pureFroth = vec3(0.84, 0.92, 0.96);
-
-        float depthGrad = smoothstep(0.98, 0.14, edgeRad);
-        vec3 baseWater = mix(deepJade, midEmerald, clamp(depthGrad * 0.52 + sampA.g * 0.48, 0.0, 1.0));
-        // Subtle submerged caustic transmission shimmer refracting through the clear emerald depths
-        float causticNet = pow(clamp(sampB.b * 0.6 + sampC.g * 0.4, 0.0, 1.0), 2.2) * depthGrad;
-        baseWater += vec3(0.10, 0.24, 0.20) * causticNet * (0.55 + 0.45 * uShutterOpen);
-        // Subtle porcelain edge reflection lifting brightness slightly right against the white rim
-        float rimPorcelain = smoothstep(0.76, 0.99, edgeRad);
-        baseWater = mix(baseWater, vec3(0.56, 0.76, 0.78), rimPorcelain * 0.36);
-
-        // Layer billowing frothy underwater bubble clouds with crisp contrast
-        float cloudContrast = smoothstep(0.22, 0.86, bubbleCloud);
-        vec3 col = mix(baseWater, milkySeafoam, cloudContrast * 0.74);
-        col = mix(col, pureFroth, lacyFoam * (0.28 + 0.58 * plumeMask));
-
-        // Concentric ducky & pour splash crest shimmer
-        float dDuck = length(vUv - uDuckyUV);
-        float duckRing = exp(-abs(dDuck - 0.11 - fract(t * 0.55) * 0.16) * 28.0) * (0.14 + 0.55 * uDuckyPulse);
-        float pourCrest = exp(-dPour * 9.0) * (0.35 + 0.55 * uFlow);
-        col += vec3(0.62, 0.74, 0.76) * (duckRing + pourCrest * 0.45);
-
-        // Optical Fresnel reflection of the rainforest louvered window + warm sconce/candle!
-        vec3 V = normalize(cameraPosition - vWorldPos);
-        vec3 N = normalize(vNormal);
-        float NdotV = clamp(dot(N, V), 0.0, 1.0);
-        float fresnel = pow(1.0 - NdotV, 3.2);
-
-        vec3 winLightDir = normalize(vec3(0.06, 0.52, -0.85));
-        vec3 H = normalize(winLightDir + V);
-        float specWin = pow(max(0.0, dot(N, H)), 42.0) * (0.28 + 0.58 * uShutterOpen);
-        vec3 winCol = mix(vec3(0.62, 0.76, 0.80), vec3(0.86, 0.92, 0.88), uSunBoost);
-
-        // Warm golden candle/sconce reflection shimmer on the water
-        vec3 warmDir = normalize(vec3(0.65, 0.45, 0.20));
-        vec3 Hw = normalize(warmDir + V);
-        float specWarm = pow(max(0.0, dot(N, Hw)), 28.0) * 0.26 * (0.5 + 0.5 * uCandleGlow);
-
-        // Ambient atmosphere brightness + soft misty veil right over the water surface
-        float atmos = 0.78 + 0.24 * uShutterOpen + 0.14 * uSunBoost;
-        col = mix(vec3(dot(col,vec3(.3,.58,.12))), col,mix(.34,.78,uIsSink))*atmos*mix(.82,.92,uIsSink);
-        col = mix(col, winCol * 0.92, fresnel * (0.26 + 0.20 * uShutterOpen));
-        col += winCol * specWin * 0.52 + vec3(1.0, 0.84, 0.52) * specWarm;
-
-        // Subtle dreamy surface steam haze hugging the liquid
-        float surfaceMist = smoothstep(0.32, 0.95, sampA.b * 0.5 + sampC.g * 0.5) * (0.12 + 0.14 * uFlow);
-        col = mix(col, vec3(0.80, 0.87, 0.90), surfaceMist);
-
-        // Wordless subtle hover highlight glow if hovered
-        col += vec3(0.18, 0.36, 0.28) * uHighlight;
-
-        // Soft translucent porcelain contact alpha
-        float alpha = clamp(0.90 + bubbleCloud * 0.08 + fresnel * 0.06, 0.86, 0.98);
-        // Authored in display sRGB; emit linear for the HDR composer (AgX + vintage optics pass)
-        gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(2.2)), alpha);
-      }
-    `,
+export function createEmeraldLiquidMaterial(opts: EmeraldLiquidOptions) {
+  const sink = !!opts.isSink;
+  const water = new THREE.MeshPhysicalMaterial({
+    transmission: sink ? 0.92 : 0.89,
+    ior: 1.333,
+    roughness: 0.044,
+    metalness: 0,
+    thickness: sink ? 0.066 : 0.25,
+    attenuationColor: sink ? 0x68dabd : 0x5ccfbb,
+    attenuationDistance: sink ? 0.112 : 0.41,
+    color: sink ? 0xd1f8f0 : 0xc2f2e6,
+    envMapIntensity: 1.36,
   });
+  const uniforms = {
+    uSwirlMap: { value: opts.swirlTex },
+    uTime: { value: 0 },
+    uFlow: { value: 1 },
+    uIsSink: { value: sink ? 1 : 0 },
+    uPourUV: { value: new THREE.Vector2(...opts.pourUV) },
+    uDuckyUV: { value: new THREE.Vector2(...(opts.duckyUV ?? [-5, -5])) },
+    uDuckyPulse: { value: 0 },
+    uSunBoost: { value: 0 },
+    uShutterOpen: { value: 1 },
+    uCandleGlow: { value: 1 },
+  };
+  const wave = `
+ uniform float uTime,uFlow,uIsSink,uDuckyPulse;
+ uniform vec2 uPourUV,uDuckyUV;
+ varying vec2 pond;
+ vec2 extent(){return mix(vec2(1.79,.771),vec2(.452,.394),uIsSink);}
+ float heightAt(vec2 p){
+   vec2 xy=p*extent();
+   float d=length((p-uPourUV)*extent());
+   float du=length((p-uDuckyUV)*extent());
+   float t=uTime;
+   float h=sin(d*mix(132.,235.,uIsSink)-t*15.+.31*sin(t*3.))*exp(-d*mix(5.9,12.,uIsSink))*.0038;
+   h+=.0011*sin(91.*d-t*9.5)*exp(-3.*d);
+   h-=.005*exp(-6500.*d*d);
+   float swell=sin(29.*xy.x+21.*xy.y+t*2.1)*cos(35.*xy.y-t*1.78)*.0011
+              +sin(58.*xy.x-45.*xy.y-t*3.07)*.00046;
+   return (h*uFlow+swell*(.45+.55*uFlow))*mix(1.,.53,uIsSink)
+          +sin(81.*du-t*7.7)*exp(-du*6.)*(.0009+.005*uDuckyPulse);
+ }`;
+  water.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader =
+      wave +
+      '\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+    #include <begin_vertex>
+    pond=uv;transformed.z+=heightAt(uv);
+  `,
+      );
+    s.fragmentShader =
+      wave +
+      `uniform sampler2D uSwirlMap;uniform float uShutterOpen;\n` +
+      s.fragmentShader
+        .replace(
+          '#include <normal_fragment_maps>',
+          `
+    #include <normal_fragment_maps>
+    vec2 e=.0015/extent();
+    vec2 grad=vec2(heightAt(pond+vec2(e.x,0.))-heightAt(pond-vec2(e.x,0.)),
+        heightAt(pond+vec2(0.,e.y))-heightAt(pond-vec2(0.,e.y)))/.003;
+    float d=length((pond-uPourUV)*extent());
+    vec2 eddy=texture2D(uSwirlMap,pond*2.1+vec2(uTime*.014,-uTime*.031)).rg;
+    grad+=(eddy-.5)*(.03+uFlow*.21*exp(-d*20.));
+    vec3 poolN=normalize(vec3(-grad.x,grad.y,1.));
+    vec3 worldN=mix(vec3(poolN.x,poolN.z,poolN.y),vec3(-poolN.y,poolN.z,poolN.x),uIsSink);
+    normal=normalize(mat3(viewMatrix)*worldN);
+    `,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      vec3 wr=reflect(normalize(vViewPosition)*-1.,normal);
+      vec3 ray=transformDirectionByInverseViewMatrix(wr,viewMatrix);
+      vec3 hit=vWorldPosition+ray*((-1.86-vWorldPosition.z)/min(-.0001,ray.z));
+      float win=(1.-smoothstep(1.14,1.25,abs(hit.x)))*(1.-smoothstep(.80,.90,abs(hit.y-1.76)))*step(ray.z,-.001);
+      float strips=.5+.5*cos(hit.y*89.);
+      float foam=exp(-d*mix(44.,74.,uIsSink))*smoothstep(.33,.62,eddy.g)*uFlow;
+      outgoingLight+=vec3(.14,.235,.23)*win*(.18+.82*uShutterOpen)*(.75+.25*strips)+vec3(foam*.67);
+      #include <opaque_fragment>
+    `,
+        );
+  };
+  return Object.assign(water, { uniforms });
 }
 
 /**

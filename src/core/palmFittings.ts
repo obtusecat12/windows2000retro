@@ -1,3 +1,5 @@
+import { pump } from './palmObjects';
+import { tray, toiletries } from './palmLinens';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import * as T from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -11,14 +13,50 @@ export const sceneManager = new GLTFLoader().manager;
 export async function loadFittings() {
   const loader = new T.TextureLoader();
   const maps = new Map<string, T.Texture>();
-  const keys = ['koa', 'stone', 'copper', 'cane', 'mural', 'patina', 'tuft', 'kiln'];
+  const keys = [
+    'koa',
+    'stone',
+    'copper',
+    'cane',
+    'strand',
+    'terry',
+    'patina',
+    'tuft',
+    'kiln',
+    'duck',
+    'bowl',
+    'cedar',
+    'stool',
+    'oil',
+    'lagoon',
+    'salt',
+  ];
   const [asset] = await Promise.all([
     new GLTFLoader().loadAsync('/palm/vanity.glb'),
+    ...['grille', 'tuner', 'bounce'].map(async (key) => {
+      const tex = await loader.loadAsync('/palm/' + key + '.png');
+      tex.colorSpace = T.SRGBColorSpace;
+      tex.anisotropy = 4;
+      maps.set(key, tex);
+    }),
     ...keys.flatMap((key) =>
       ['', '-normal', '-rough'].map(async (suffix) => {
         const tex = await loader.loadAsync('/palm/' + key + suffix + '.webp');
         if (!suffix) tex.colorSpace = T.SRGBColorSpace;
-        tex.flipY = ['mural', 'patina', 'tuft', 'kiln'].includes(key);
+        tex.flipY = [
+          'strand',
+          'terry',
+          'patina',
+          'tuft',
+          'kiln',
+          'duck',
+          'bowl',
+          'cedar',
+          'stool',
+          'oil',
+          'lagoon',
+          'salt',
+        ].includes(key);
         tex.anisotropy = 4;
         tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping;
         maps.set(key + suffix, tex);
@@ -36,7 +74,7 @@ export async function loadFittings() {
   function dispose() {
     maps.forEach((texture) => texture.dispose());
   }
-  return { vanity: asset.scene, surface, dispose };
+  return { vanity: asset.scene, surface, dispose, plate: (key: string) => maps.get(key)! };
 }
 export type Fittings = Awaited<ReturnType<typeof loadFittings>>;
 
@@ -50,6 +88,10 @@ export function fitVanity(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
 
   for (const child of [...vanity.children]) {
     if (!(child instanceof T.Mesh)) continue;
+    if (/^(Towels_|Wash_)/.test(child.name)) {
+      child.visible = false;
+      continue;
+    }
     const m = child.material as T.MeshStandardMaterial;
     if (['copper', 'koa', 'stone', 'cane'].includes(m.name)) {
       Object.assign(m, fittings.surface(m.name));
@@ -107,15 +149,12 @@ export function fitVanity(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
   });
   mirror.position.set(0, 1.586, 0.082);
   vanity.add(tap, sconce, mirror);
+  tray(vanity, fittings);
+  toiletries(vanity);
   vanity.rotation.y = -Math.PI / 2;
   vanity.position.set(2.22, 0, -0.12);
   scene.add(vanity);
-  const label = new T.Mesh(
-    new T.CylinderGeometry(0.0424, 0.0424, 0.071, 40, 1, true, -1.49, 2.71),
-    new T.MeshStandardMaterial({ map: t.handwashLabelAlbedo, roughness: 0.48 }),
-  );
-  label.position.set(0.445, 0.91, 0.204);
-  vanity.add(label);
+  pump(vanity, fittings);
   const streamMat = createWaterStreamMaterial(t.waterEmeraldSwirl);
   const stream = new T.Mesh(new T.CylinderGeometry(0.0048, 0.0036, 0.205, 12), streamMat);
   stream.position.set(0, 0.977, 0.376);
@@ -208,7 +247,7 @@ export class LeafHinge {
 export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTextureSet, bronze: T.Material) {
   const frame = new T.Group();
   scene.add(frame);
-  addSillRadio(scene, bronze);
+  addSillRadio(scene, bronze, fittings);
   const hit = new T.Mesh(new T.PlaneGeometry(2.43, 1.72), new T.MeshBasicMaterial({ visible: false }));
   hit.position.set(0, 1.76, -1.99);
   frame.add(hit);
@@ -396,14 +435,14 @@ export function fitWindow(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
 }
 
 // Pearl ABS shower radio with an analogue tuning scale and a raised grille.
-function addSillRadio(scene: T.Scene, metal: T.Material) {
+function addSillRadio(scene: T.Scene, metal: T.Material, f: Fittings) {
+  const { PI } = Math;
   const radio = new T.Group();
   radio.position.set(0.871, 0.891, -1.758);
   radio.rotation.y = -0.21;
   scene.add(radio);
   const cream = new T.MeshStandardMaterial({ color: 0xe8debe, roughness: 0.45 });
   const trim = new T.MeshStandardMaterial({ color: 0x394841, roughness: 0.37 });
-  const dial = new T.MeshStandardMaterial({ color: 0x9cae8d, roughness: 0.25 });
   const add = (geo: T.BufferGeometry, mat: T.Material, x: number, y: number, z: number) => {
     const obj = new T.Mesh(geo, mat);
     obj.position.set(x, y, z);
@@ -411,18 +450,52 @@ function addSillRadio(scene: T.Scene, metal: T.Material) {
     radio.add(obj);
     return obj;
   };
-  add(new RoundedBoxGeometry(0.256, 0.151, 0.092, 3, 0.023), cream, 0, 0.076, 0);
-  add(new RoundedBoxGeometry(0.129, 0.12, 0.012, 3, 0.006), trim, -0.05, 0.075, 0.046);
-  const grille = new T.InstancedMesh(new T.BoxGeometry(0.116, 0.003, 0.007), cream, 17);
-  for (let i = 0; i < 17; i++)
-    grille.setMatrixAt(i, new T.Matrix4().makeTranslation(-0.05, 0.022 + i * 0.0065, 0.054));
-  radio.add(grille);
-  add(new T.BoxGeometry(0.082, 0.03, 0.007), trim, 0.066, 0.108, 0.046);
-  add(new T.BoxGeometry(0.075, 0.022, 0.004), dial, 0.066, 0.108, 0.051);
-  add(new T.BoxGeometry(0.002, 0.021, 0.002), new T.MeshBasicMaterial({ color: 0x992211 }), 0.05, 0.108, 0.054);
-  for (const x of [0.044, 0.086]) {
-    add(new T.CylinderGeometry(0.016, 0.018, 0.022, 24), metal, x, 0.051, 0.054).rotation.x = Math.PI / 2;
-    add(new T.CylinderGeometry(0.012, 0.013, 0.003, 24), cream, x, 0.051, 0.066).rotation.x = Math.PI / 2;
+  const rim = new T.MeshStandardMaterial({ color: 0x326561, roughness: 0.35 });
+  add(new RoundedBoxGeometry(0.26, 0.154, 0.09, 5, 0.023), rim, 0, 0.078, 0);
+  add(new RoundedBoxGeometry(0.256, 0.15, 0.049, 5, 0.022), cream, 0, 0.078, 0.022);
+  add(new RoundedBoxGeometry(0.254, 0.148, 0.038, 4, 0.017), cream, 0, 0.078, -0.028);
+  const print = (key: string, w: number, h: number, x: number, y: number, z: number) => {
+    add(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ map: f.plate(key), roughness: 0.44 }), x, y, z);
+  };
+  print('grille', 0.112, 0.112, -0.056, 0.078, 0.0468);
+  add(new T.TorusGeometry(0.056, 0.003, 8, 68), rim, -0.056, 0.078, 0.047);
+  add(new T.TorusGeometry(0.059, 0.0009, 6, 64), metal, -0.056, 0.078, 0.048);
+  add(new RoundedBoxGeometry(0.102, 0.043, 0.009, 2, 0.004), trim, 0.061, 0.105, 0.046);
+  print('tuner', 0.095, 0.036, 0.061, 0.105, 0.0506);
+  add(
+    new T.BoxGeometry(0.0011, 0.023, 0.0008),
+    new T.MeshStandardMaterial({ color: 0xd53c22 }),
+    0.055,
+    0.11,
+    0.0513,
+  );
+  for (const x of [0.035, 0.086]) {
+    add(new T.CylinderGeometry(0.02, 0.02, 0.006, 48), trim, x, 0.05, 0.048).rotation.x = PI / 2;
+    add(new T.CylinderGeometry(0.016, 0.017, 0.017, 48), rim, x, 0.05, 0.058).rotation.x = PI / 2;
+    add(new T.CylinderGeometry(0.013, 0.013, 0.002, 36), cream, x, 0.05, 0.067).rotation.x = PI / 2;
+    const ridges = new T.InstancedMesh(new T.BoxGeometry(0.0013, 0.0016, 0.014), trim, 32);
+    for (let i = 0; i < 32; i++) {
+      const a = (i * PI) / 16;
+      ridges.setMatrixAt(
+        i,
+        new T.Matrix4().makeRotationZ(a).setPosition(x + 0.0166 * Math.cos(a), 0.05 + 0.0166 * Math.sin(a), 0.058),
+      );
+    }
+    radio.add(ridges);
+    const ang = x < 0.05 ? -0.62 : 1.11;
+    add(
+      new T.BoxGeometry(0.0018, 0.009, 0.001),
+      trim,
+      x - Math.sin(ang) * 0.008,
+      0.05 + Math.cos(ang) * 0.008,
+      0.0685,
+    ).rotation.z = ang;
+  }
+  for (let i = 0; i < 3; i++)
+    add(new RoundedBoxGeometry(0.017, 0.008, 0.021, 2, 0.003), i === 0 ? rim : trim, 0.018 + 0.024 * i, 0.154, 0);
+  for (const s of [-1, 1]) {
+    add(new T.CylinderGeometry(0.01, 0.01, 0.008, 24), trim, 0.127 * s, 0.115, 0).rotation.z = PI / 2;
+    add(new RoundedBoxGeometry(0.045, 0.007, 0.042, 2, 0.003), trim, s * 0.073, 0.003, 0);
   }
   const handle = new T.CatmullRomCurve3([
     new T.Vector3(-0.095, 0.139, 0),
@@ -510,4 +583,45 @@ function condensation(frame: T.Group, t: PalmBathTextureSet) {
   pane.userData.surface = 'pane';
   frame.parent!.add(pane);
   return { uniforms };
+}
+
+// Each island has eight texels of padding at 1024. The source UV set
+// stays unmodified so tiled albedo/ORM and baked transport can coexist.
+export function bakedLight(scene: T.Scene, f: Fittings) {
+  const lit = new Set<T.MeshStandardMaterial>();
+  const atlas = f.plate('bounce');
+  atlas.channel = 1;
+  scene.updateMatrixWorld(true);
+  scene.traverse((o) => {
+    if (!(o instanceof T.Mesh)) return;
+    const surface = o.userData.bake || (o.name === 'Cabinet_stone' ? 'counter' : null);
+    if (!surface) return;
+    const geo = o.geometry,
+      p = geo.attributes.position;
+    const uv = new T.BufferAttribute(new Float32Array(2 * p.count), 2);
+    for (let i = 0; i < p.count; i++) {
+      const q = new T.Vector3().fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
+      let a = 0,
+        b = 0;
+      if (surface === 'floor') {
+        a = 0.008 + (0.484 * (q.x + 2.22)) / 4.44;
+        b = 0.008 + (0.484 * (q.z + 1.9)) / 5.25;
+      } else if (surface === 'counter') {
+        a = 0.008 + (0.484 * (q.z + 0.922)) / 1.604;
+        b = 0.535 + (0.24 * (2.22 - q.x - 0.028)) / 0.688;
+      } else {
+        a = 0.508 + 0.484 * (surface === 'back' ? (q.x + 2.22) / 4.44 : (q.z + 1.9) / 5.25);
+        b = 0.008 + (surface === 'left' ? 0 : surface === 'back' ? 1 : 2) / 3 + (0.316 * q.y) / 3.1;
+      }
+      uv.setXY(i, a, b);
+    }
+    geo.setAttribute('uv1', uv);
+    o.userData.bake = surface;
+    o.material.lightMap = atlas;
+    lit.add(o.material);
+  });
+  return (open: number, sun: number, bulbs: boolean) => {
+    for (const m of lit)
+      m.lightMapIntensity = (0.34 + 0.66 * open) * (0.89 + 0.11 * Number(bulbs)) * (1 + 0.22 * sun) * 2.65;
+  };
 }

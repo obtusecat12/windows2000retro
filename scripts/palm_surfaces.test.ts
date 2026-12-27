@@ -1,4 +1,5 @@
 // Run with node --import tsx scripts/palm_surfaces.test.ts
+import { floorLinens } from '../src/core/palmLinens';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import { fitVanity, type Fittings } from '../src/core/palmFittings';
@@ -12,6 +13,7 @@ const f: Fittings = {
   vanity: new T.Group(),
   surface: () => ({ map: texture, normalMap: texture, roughnessMap: texture, roughness: 1 }),
   dispose: () => {},
+  plate: () => texture,
 };
 const vanity = fitVanity(scene, f, t, texture);
 const liquid = vanity.tap.children.find((o) => o.userData.surface === 'pool');
@@ -40,3 +42,29 @@ const cloth = scene.getObjectByName('Tufted cotton') as T.Mesh;
 const bounds = cloth.geometry.boundingBox!;
 assert(bounds.min.y >= 0 && bounds.max.y > 0.03);
 vanity.dispose();
+
+// Regressions for the measured stool and the new water shader.
+const stoolScene = new T.Scene();
+const caddy = new T.Group();
+floorLinens(stoolScene, f, caddy);
+stoolScene.updateMatrixWorld(true);
+const hand = stoolScene.getObjectByName('Draped hand towel') as T.Mesh;
+const vertices = hand.geometry.getAttribute('position');
+let low = 1;
+for (let i = 0; i < vertices.count; i++) {
+  const y = vertices.getY(i),
+    z = vertices.getZ(i);
+  assert(y > 0.267 || z > 0.121, 'cloth crossed the front of the seat');
+  low = Math.min(y, low);
+}
+assert(low > 0.055 && low < 0.1);
+assert(caddy.getObjectByName('Terry roll'));
+assert(liquid.material.transmission > 0.85 && liquid.material.ior === 1.333);
+const shader = {
+  vertexShader: '#define STANDARD\n#include <begin_vertex>',
+  fragmentShader: '#define STANDARD\n#include <normal_fragment_maps>\n#include <opaque_fragment>',
+  uniforms: {},
+};
+liquid.material.onBeforeCompile(shader);
+for (const src of [shader.vertexShader, shader.fragmentShader]) assert(src.includes('\n#define STANDARD'));
+assert(shader.fragmentShader.includes('heightAt(pond'));

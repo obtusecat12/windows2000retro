@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {bridge} from './palmObjects';
+import type { Fittings } from './palmFittings';
 import { PalmBathMaterialLibrary } from './palmBathMaterials';
 import { PalmBathTextureSet } from './palmBathTextures';
-import duckyGlbUrl from '../assets/models/palm_bath_ducky.glb?url';
+
 
 /**
  * Builds an artisanal embossed cold-process olive-oat bar soap resting on a crackle-glazed fluted stoneware dish.
@@ -137,166 +138,6 @@ export function buildEssentialOilDropper(mats: PalmBathMaterialLibrary): THREE.G
 }
 
 // =================================================================================================
-// 3. CONTINUOUS SCULPTED VINTAGE RUBBER DUCKY (BATHTUB HERO PROP)
-// =================================================================================================
-
-/**
- * Builds a continuous organic lofted vintage rubber ducky hull (plump chest, sculpted upturned teardrop tail,
- * smooth neck transition, feathered side wings, 2-part curved orange bill, recessed glossy eyes, and water meniscus).
- */
-export function buildSculptedRubberDucky(
-  mats: PalmBathMaterialLibrary,
-  onGlbLoaded?: (root: THREE.Object3D) => void,
-): THREE.Group {
-  const grp = new THREE.Group();
-
-  // Authentic 100% seamless matte soft-touch vintage rubber ducky material (ZERO greasy plastic clearcoat!)
-  const bodyMat = mats.pbr('ducky', {
-    color: 0xf4cf4c,
-    repeat: [3.2, 3.2],
-    normalStrength: 0.92,
-    clearcoat: 0.0,
-    sheen: 0.22,
-    sheenRoughness: 0.85,
-    sheenColor: new THREE.Color(0xfff0b2),
-    envMapIntensity: 0.34,
-  });
-  const billMat = mats.plain(
-    {
-      color: 0xd96326,
-      roughness: 0.66,
-      metalness: 0.0,
-      clearcoat: 0.0,
-      sheen: 0.16,
-      sheenRoughness: 0.86,
-      envMapIntensity: 0.28,
-    },
-    0.56,
-  );
-  const eyeMat = mats.plain(
-    { color: 0x0d0f13, roughness: 0.09, metalness: 0.04, clearcoat: 0.82, clearcoatRoughness: 0.06 },
-    0.35,
-  );
-
-  // Delicate translucent water-meniscus foam collar hugging the waterline
-  const meniscusMat = new THREE.MeshBasicMaterial({
-    color: 0xd8f0ec,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-  });
-  const meniscus = new THREE.Mesh(new THREE.RingGeometry(0.068, 0.096, 32), meniscusMat);
-  meniscus.rotation.x = -Math.PI / 2;
-  meniscus.scale.set(1.24, 0.94, 1.0);
-  meniscus.position.set(-0.004, 0.012, 0);
-  meniscus.userData.skipLocalBake = true;
-  grp.add(meniscus);
-
-  // Load Blender 4.2.23 LTS organic voxel-sculpted vintage blow-molded rubber ducky (.glb)
-  const loader = new GLTFLoader();
-  loader.load(
-    duckyGlbUrl,
-    (gltf) => {
-      const modelRoot = gltf.scene;
-      // Scale Blender sculpt (0.145m) to hero bath scale (~0.205m) seated cleanly on waterline y = 0.012
-      modelRoot.scale.setScalar(1.42);
-      modelRoot.position.set(0, 0.012, 0);
-
-      modelRoot.traverse((obj) => {
-        if (!(obj instanceof THREE.Mesh)) return;
-        obj.castShadow = true;
-        obj.receiveShadow = true;
-        const n = obj.name.toLowerCase();
-        if (n.includes('bill')) {
-          obj.material = billMat;
-        } else if (n.includes('eye')) {
-          obj.material = eyeMat;
-          obj.userData.skipLocalBake = true;
-        } else {
-          obj.material = bodyMat;
-        }
-      });
-
-      grp.add(modelRoot);
-
-      onGlbLoaded?.(modelRoot);
-    },
-    undefined,
-    (err) => {
-      console.warn('[PalmBath] Failed to load Blender rubber ducky GLB:', err);
-    },
-  );
-
-  return grp;
-}
-
-// =================================================================================================
-// 4. CHAMFERED HONEY-TEAK BATH CADDY + MUSEUM-GRADE SPA ITEMS + DEDICATED LOCAL GI & CANDLE BAKE
-// =================================================================================================
-
-function createBeveledPlankGeometry(w: number, h: number, d: number): THREE.BufferGeometry {
-  const b = 0.003;
-  const hw = w * 0.5 - b;
-  const hh = h * 0.5 - b;
-  const shape = new THREE.Shape();
-  shape.moveTo(-hw, -hh - b);
-  shape.lineTo(hw, -hh - b);
-  shape.quadraticCurveTo(hw + b, -hh - b, hw + b, -hh);
-  shape.lineTo(hw + b, hh);
-  shape.quadraticCurveTo(hw + b, hh + b, hw, hh + b);
-  shape.lineTo(-hw, hh + b);
-  shape.quadraticCurveTo(-hw - b, hh + b, -hw - b, hh);
-  shape.lineTo(-hw - b, -hh);
-  shape.quadraticCurveTo(-hw - b, -hh - b, -hw, -hh - b);
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(0.01, d - b * 2),
-    bevelEnabled: true,
-    bevelThickness: b,
-    bevelSize: b,
-    bevelSegments: 2,
-    curveSegments: 4,
-  });
-  geo.center();
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * True Archimedean-spiral rolled cloth geometry so the spa towel visibly shows layered coiled towel folds!
- */
-function createSpiralTowelGeometry(length = 0.195, maxRad = 0.042): THREE.BufferGeometry {
-  const turns = 2.65;
-  const steps = 64;
-  const thick = 0.0075;
-  const shape = new THREE.Shape();
-  const outerPts: Array<[number, number]> = [];
-  const innerPts: Array<[number, number]> = [];
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const ang = t * turns * Math.PI * 2;
-    const r = 0.008 + t * (maxRad - 0.008);
-    outerPts.push([Math.cos(ang) * (r + thick * 0.5), Math.sin(ang) * (r + thick * 0.5)]);
-    innerPts.push([Math.cos(ang) * Math.max(0.003, r - thick * 0.5), Math.sin(ang) * Math.max(0.003, r - thick * 0.5)]);
-  }
-  shape.moveTo(outerPts[0][0], outerPts[0][1]);
-  for (let i = 1; i <= steps; i++) shape.lineTo(outerPts[i][0], outerPts[i][1]);
-  for (let i = steps; i >= 0; i--) shape.lineTo(innerPts[i][0], innerPts[i][1]);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: length,
-    bevelEnabled: true,
-    bevelThickness: 0.0025,
-    bevelSize: 0.002,
-    bevelSegments: 2,
-    curveSegments: 6,
-  });
-  geo.center();
-  geo.rotateY(Math.PI / 2); // Align rolled axis along X
-  geo.computeVertexNormals();
-  return geo;
-}
-
 /**
  * Organically displaced bulbous Mediterranean natural sea sponge geometry (replaces flat dodecahedron!).
  */
@@ -334,54 +175,14 @@ function createOrganicSeaSpongeGeometry(radius = 0.036): THREE.BufferGeometry {
  */
 export function buildDetailedBathCaddy(
   mats: PalmBathMaterialLibrary,
-  _textures: PalmBathTextureSet,
+  fittings:Fittings,
   brassMat: THREE.MeshPhysicalMaterial,
   brushedBrassMat: THREE.MeshPhysicalMaterial,
 ): { group: THREE.Group; candleFlame: THREE.Group; candleLight: THREE.PointLight } {
   const group = new THREE.Group();
 
-  const woodMat = mats.pbr('caddy', {
-    normalStrength: 0.90,
-    clearcoat: 0.05,
-    clearcoatRoughness: 0.52,
-    envMapIntensity: 0.36,
-  });
-
-  // 1. 4 Continuous Chamfered Honey-Teak Planks spanning across the tub rim
-  const plankLen = 0.89;
-  const plankGeo = createBeveledPlankGeometry(0.058, 0.020, plankLen);
-  for (let i = 0; i < 4; i++) {
-    const px = -0.102 + i * 0.068;
-    const plank = new THREE.Mesh(plankGeo, woodMat);
-    plank.position.set(px, 0.010, 0);
-    plank.castShadow = true;
-    plank.receiveShadow = true;
-    group.add(plank);
-  }
-  // Underside cross cleats + brass corner rivets
-  const cleatGeo = createBeveledPlankGeometry(0.268, 0.022, 0.030);
-  for (const cz of [-0.33, 0.33]) {
-    const cleat = new THREE.Mesh(cleatGeo, woodMat);
-    cleat.position.set(0, -0.011, cz);
-    group.add(cleat);
-    for (const rx of [-0.102, 0.102]) {
-      const rivet = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, 0.003, 10), brushedBrassMat);
-      rivet.position.set(rx, 0.021, cz);
-      group.add(rivet);
-    }
-  }
-  // Ornate brass end-handles with mount ferrules
-  for (const ez of [-0.43, 0.43]) {
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.025, 0.0052, 10, 18, Math.PI), brassMat);
-    handle.position.set(0, 0.020, ez);
-    group.add(handle);
-    for (const hx of [-0.025, 0.025]) {
-      const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.009, 0.008, 12), brassMat);
-      ferrule.position.set(hx, 0.022, ez);
-      group.add(ferrule);
-    }
-  }
-
+  const woodMat = new THREE.MeshPhysicalMaterial({...fittings.surface('stool')});
+  bridge(group,fittings);
   // 2. Hand-Thrown Speckled Stoneware Beeswax Candle (LatheGeometry + melted wax pool + braided wick + dual-layer flame)
   const candleGroup = new THREE.Group();
   candleGroup.position.set(-0.032, 0.020, 0.065);
@@ -489,13 +290,13 @@ export function buildDetailedBathCaddy(
   oilGroup.add(oilBottle);
 
   // Engraved Victorian "HERBAL BATH ELIXIR" paper label wrapped around bottle belly
-  const oilLabelMat = mats.pbr('bathoilLabel', { normalStrength: 0.65 });
+  const oilLabelMat = new THREE.MeshStandardMaterial({...fittings.surface('oil'),side:THREE.DoubleSide});
   const oilLabel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0306, 0.0306, 0.056, 26, 1, true, -Math.PI * 0.65, Math.PI * 1.3),
+    new THREE.CylinderGeometry(0.0306, 0.0306, 0.053, 40, 1, true, -1.23, 2.46),
     oilLabelMat,
   );
   oilLabel.position.y = 0.046;
-  oilLabel.rotation.y = Math.PI * 0.15;
+  oilLabel.rotation.y = -.44;
   oilGroup.add(oilLabel);
 
   // Cork collar + turned brass finial stopper
@@ -509,21 +310,7 @@ export function buildDetailedBathCaddy(
   oilGroup.add(stopperBall);
   group.add(oilGroup);
 
-  // 4. True Archimedean-Spiral Rolled Waffle-Linen Spa Towel + Woven Sage Ribbon Tie
-  const towelMat = mats.pbr('towel', {
-    color: 0xf4f0e6,
-    repeat: [2.2, 2.2],
-    normalStrength: 1.05,
-    sheen: 0.65,
-    sheenRoughness: 0.82,
-    sheenColor: new THREE.Color(0xfaf6ee),
-  });
-  const towelRoll = new THREE.Mesh(createSpiralTowelGeometry(0.195, 0.041), towelMat);
-  towelRoll.position.set(0.0, 0.060, -0.245);
-  towelRoll.rotation.y = 0.04;
-  towelRoll.castShadow = true;
-  group.add(towelRoll);
-
+  // The terry roll is fitted by floorLinens with the other cloth meshes.
   const ribbonMat = mats.plain({ color: 0x5c7264, roughness: 0.86, sheen: 0.4 }, 0.55);
   const ribbon = new THREE.Mesh(new THREE.TorusGeometry(0.043, 0.0042, 8, 28), ribbonMat);
   ribbon.rotation.y = Math.PI / 2;
@@ -553,10 +340,15 @@ export function buildDetailedBathCaddy(
     { color: 0xdcece6, roughness: 0.08, clearcoat: 1.0, transparent: true, opacity: 0.45 },
     0.45,
   );
-  const saltMat = mats.plain(
-    { color: 0x76b89e, roughness: 0.52, clearcoat: 0.45, clearcoatRoughness: 0.30 },
-    0.58,
-  );
+  const saltMat = new THREE.MeshStandardMaterial({...fittings.surface('salt')});
+  const rim=new THREE.Mesh(new THREE.TorusGeometry(.0237,.0023,8,40),clearJarMat);
+  rim.rotation.x=Math.PI/2;rim.position.y=.048;jarGroup.add(rim);
+  const stones=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.0031,0),saltMat,52);
+  for(let i=0;i<52;i++){
+    const r=.019*Math.sqrt(i/52),a=i*2.399;
+    stones.setMatrixAt(i,new THREE.Matrix4().makeRotationX(i).setPosition(r*Math.cos(a),.037+.001*Math.cos(i*9),r*Math.sin(a)));
+  }
+  jarGroup.add(stones);
   const jarBody = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.048, 20), clearJarMat);
   jarBody.position.y = 0.024;
   jarGroup.add(jarBody);
@@ -569,5 +361,11 @@ export function buildDetailedBathCaddy(
   jarGroup.add(scoopHandle);
   group.add(jarGroup);
 
+  group.traverse(o=>{
+    if(o instanceof THREE.Mesh&&!o.name){
+      const groupName=o.parent===oilGroup?'Bath oil':o.parent===jarGroup?'Bath salts':o.parent===candleGroup?'Candle':'Accessories';
+      o.name='Caddy | '+groupName;
+    }
+  });
   return { group, candleFlame, candleLight };
 }

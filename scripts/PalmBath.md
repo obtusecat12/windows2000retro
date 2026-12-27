@@ -1,8 +1,8 @@
 # Palm Bath 雨天场景
 
-网页里的「视图」菜单提供浴室全景、铜盆洗手台、台面特写、百叶窗、浴缸、浴毯与花盆。点击水龙头切换水流，盆底的塞子保持关闭，停水后水面还在。点击百叶窗切换开合。窗扇各有一套弹簧、阻尼、限位和碰撞回弹，玻璃固定在内框。叶片接触用近似距离计算。
+网页里的「视图」菜单提供浴室全景、铜盆洗手台、台面特写、百叶窗、浴缸、浴毯与花盆、花束与折巾、矮凳与手巾、窗台收音机、小黄鸭、洗手液和浴缸托盘。点击水龙头切换水流，盆底的塞子保持关闭，停水后水面还在。点击百叶窗切换开合。窗扇各有一套弹簧、阻尼、限位和碰撞回弹，玻璃固定在内框。叶片接触用近似距离计算。
 
-网页使用 Three.js 实时渲染，支持阴影贴图、平面镜、金属环境反射、玻璃透射、局部接触暗部和动态雨雾。诊断面板的 bounces 为 0。多次间接反弹在单独的 Blender 工程中计算。
+网页使用 Three.js 实时渲染，支持阴影贴图、平面镜、金属环境反射、玻璃透射、局部接触暗部和动态雨雾。网页的实时光线反弹计数 bounces 为 0。八块静态表面的间接漫反射由 Cycles 离线烘焙，保存在 public/palm/bounce.png。切换窗扇和灯光时按状态调节这张图的贡献。动态水面使用实时透射、环境反射和按落水位置计算的波纹。
 
 ## 生成可编辑的 Blender 工程
 
@@ -13,10 +13,10 @@ npm install --legacy-peer-deps --no-save --package-lock=false playwright
 npx playwright install chromium
 mkdir -p /tmp/palm
 node scripts/palm_snapshot.mjs /tmp/palm/bath.json
-PALM_PACK=1 blender -b --python-exit-code 1 -P scripts/palm_cycles.py -- /tmp/palm/bath.json /tmp/palm/studio room 1200 16
+PALM_UV=/tmp/palm/paint PALM_PACK=1 blender -b --python-exit-code 1 -P scripts/palm_cycles.py -- /tmp/palm/bath.json /tmp/palm/studio room 1200 16
 ```
 
-输出前缀后依次为机位、宽度和每次渲染的采样数。工程内嵌贴图。时间轴第 1 至 4 帧分别切换到 room 全景、window 窗户、vanity 洗手台和 floor 浴毯，机顶闪光灯跟随机位变换。按 F12 可渲染当前机位。四帧代表取景预设，交互和动态水流在网页端运行。
+输出前缀后依次为机位、宽度和每次渲染的采样数。工程内嵌贴图。时间轴第 1 至 12 帧依次切换到 room 全景、window 窗户、vanity 洗手台、tray 花束和折巾、radio 收音机、textiles 矮凳、tub 浴缸、care 洗漱用品、duck 小黄鸭、pump 洗手液、bridge 浴缸托盘、floor 浴毯，机顶闪光灯跟随机位变换。按 F12 可渲染当前机位。十二帧代表取景预设，交互和动态水流在网页端运行。
 
 ```sh
 PALM_FRAMES=10 blender -b --python-exit-code 1 -P scripts/palm_cycles.py -- /tmp/palm/bath.json /tmp/palm/window window 1024 4
@@ -30,12 +30,45 @@ Cycles 的光路总上限为 12，漫反射、光泽、透射、体积路径各�
 
 ## 材质与验证
 
-public/palm 下的 patina、tuft、kiln 分别用于风化木、浴毯和釉陶。每组包含独立固有色、切线空间法线及粗糙度。修改颜色图后可使用 ImageMagick 重新生成同坐标的法线和粗糙度。
+public/palm 下的 patina、tuft、kiln、strand 和 terry 分别用于风化木、浴毯、釉陶、海岸墙纸和毛圈布。每组包含独立固有色、切线空间法线及粗糙度。修改颜色图后可使用 ImageMagick 重新生成同坐标的法线和粗糙度。
 
 ```sh
-node scripts/palm_maps.mjs patina tuft kiln
+node scripts/palm_maps.mjs patina tuft kiln strand terry duck stool bowl cedar salt lagoon oil
 node --import tsx scripts/palm_hinges.test.ts
 node --import tsx scripts/palm_surfaces.test.ts
 npm run lint
 npm run build
 ```
+
+## 重新烘焙网页光照
+
+在生成 bath.json 后运行以下命令。实际量测的第二套 UV 把地面、三面墙和石台顶面映射到同一个图集。运行时只会读取该图，游戏中无需安装 Blender。若只改变相机位置，烘焙结果仍然有效。移动固定家具后需要重新导出和烘焙。
+
+```sh
+PALM_BAKE=1 blender -b --python-exit-code 1 -P scripts/palm_cycles.py -- /tmp/palm/bath.json /tmp/palm/indirect room 1024 12
+node scripts/palm_indirect.mjs /tmp/palm/indirect.png
+```
+
+烘焙会暂时隐藏相机闪光灯，排除直接光和材质底色。ImageMagick 在线性空间过滤采样噪点。窗扇打开时的雨天场景是烘焙基准，动态窗影单独计算。收音机刻度与格栅用 node scripts/palm_radio.mjs 重新生成。
+
+## Palm Water 可选扩展
+
+在 Blender 首选项的扩展菜单中从磁盘安装 Palm-Water.zip。打开工程，在 3D 视图按 N，进入 Palm Bath。在渲染预览中调整两处水面的透射、粗糙度、折射率、色调、微波纹和蒸汽。面板直接写入原生着色节点，保存工程即可保留设置。扩展只匹配本工程的材质命名，不需要联网。水面是有折射和吸收的静态快照，水波动画及开关交互由网页代码负责。
+
+```sh
+blender -b --command extension build --source-dir scripts/palm_water --output-filepath /tmp/palm/Palm-Water.zip
+```
+
+## 重绘 UV
+
+导出工程时设置 PALM_UV 即可在指定目录生成 SVG。已有对应工程时也可以用下面的命令单独生成。
+
+```sh
+PALM_UV=/tmp/palm/paint blender -b /tmp/palm/studio.blend --python-exit-code 1 -P scripts/palm_uv.py --python-expr "import bpy; bpy.ops.wm.save_as_mainfile(filepath='/tmp/palm/paint.blend',compress=True)"
+```
+
+每个组对应一张 2048 × 2048 的透明线框。Duck 是软胶鸭，Wash 是洗手液，Stool 是柚木矮凳和锤纹盆，Caddy 是竹制浴缸托盘及用品。SVG 图层名和 Blender 物体名一致。相同网格的实例共享图块。展开时临时焊接重复顶点，不改变原网格、法线或渲染用的第一套 UV。
+
+在 Blender 中选择对应物体，在网格数据的 UV 贴图列表里查看 Paint。用新绘制的整组图集替换材质时，添加 UV Map 节点，选择 Paint，连接到新图像纹理的 Vector。重绘单个部件时，先让它使用独立材质，避免修改其他共用材质的物体。原有重复纹理和两张纸标均使用第一套 UV。单改瓶标时直接使用 Isla-Verde-label 或 Kukui-label，替换 lagoon 或 oil 文件，保留原坐标。
+
+duck、stool、bowl、cedar 和 salt 对应软胶、柚木、黄铜、竹板和浴盐。lagoon 和 oil 是虚构品牌的原创标签。每组以同一张颜色图为基础计算法线、粗糙度，图中细微明暗是近似的起伏来源。铜盆本体和龙头来自未修改的 vanity.glb。

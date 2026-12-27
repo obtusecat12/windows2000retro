@@ -1,6 +1,6 @@
 """Blender 5.3.1. Run from the project root after palm_snapshot.mjs.
 blender -b -P scripts/palm_cycles.py -- /tmp/palm.json /tmp/bath room 960 24
-Modes: room, window, vanity, floor. Use PALM_PACK=1 to save a portable .blend.
+Modes: room, window, vanity, tray, radio, textiles, tub, care, floor. Use PALM_PACK=1 to save a portable .blend.
 """
 
 import base64
@@ -35,7 +35,7 @@ cy.use_adaptive_sampling = False
 cy.use_denoising = True
 cy.seed = 232
 scene.render.resolution_x = int(width)
-scene.render.resolution_y = round(int(width) * 0.75)
+scene.render.resolution_y = round(int(width) * (1.25 if view == "tray" else 0.75))
 scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = "PNG"
 scene.render.image_settings.color_mode = "RGB"
@@ -177,7 +177,7 @@ def make(d):
     if name in ["kiln.webp", "bath_porcelain_glaze.webp", "stone.webp", "patina.webp"]:
         feed("Coat Weight", 0.32)
         feed("Coat Roughness", 0.18)
-    if name in ["tuft.webp", "bath_linen_towel_albedo.webp"]:
+    if name in ["terry.webp", "tuft.webp", "bath_linen_towel_albedo.webp"]:
         feed("Sheen Weight", 0.31)
         feed("Sheen Roughness", 0.75)
     e = d.get("emission")
@@ -185,18 +185,21 @@ def make(d):
         # Leaf emission follows the source veins, including overcast backlight.
         feed("Emission Color", color if d.get("alpha") and d.get("albedo") else (*e, 1))
         feed("Emission Strength", 3.4 if name == "ivory" else 0.85)
+    if name in ["duck.webp", "stool.webp", "cedar.webp", "bowl.webp"]:
+        feed("Coat Weight", 0.29)
+        feed("Coat Roughness", 0.22)
     if key in ["pool", "stream"]:
-        feed("Base Color", (0.31, 0.78, 0.68, 1) if key == "pool" else (0.94, 0.99, 1, 1))
+        feed("Base Color", (0.68, 0.956, 0.91, 1) if key == "pool" else (0.94, 0.99, 1, 1))
         feed("Metallic", 0)
-        feed("Transmission Weight", 0.56 if key == "pool" else 0.92)
+        feed("Transmission Weight", 0.965 if key == "pool" else 0.98)
         feed("IOR", 1.333)
-        feed("Roughness", 0.082)
+        feed("Roughness", 0.032)
         wave = node("TexNoise", -900, -520)
         link(uv, wave.inputs[0])
-        link(14, wave.inputs["Scale"])
+        link(34, wave.inputs["Scale"])
         bump = node("Bump", -431, -500)
         link(wave.outputs[0], bump.inputs["Height"])
-        link(0.15, bump.inputs["Strength"])
+        link(0.35, bump.inputs["Strength"])
         link(0.004, bump.inputs["Distance"])
         feed("Normal", bump.outputs[0])
     if key == "wet":
@@ -224,7 +227,18 @@ def geo(g):
     pos = arr(g["p"], 3)
     ids = arr(g["idx"], 3, "<u4") if g["idx"] else np.arange(len(pos)).reshape(-1, 3)
     # Static wave profile for the snapshot of the running tap.
-    if g.get("impact"):
+    if g.get("impact") and len(pos) != 55 * 47:
+        pos = pos.copy()
+        x, y = pos[:, 0], pos[:, 1]
+        for cx, cy, strength in [
+            (-0.702, 0.036, 0.005),
+            (-0.562, 0.009, 0.003),
+            (-0.22, -0.03, 0.0014),
+        ]:
+            r = np.hypot(x - cx, y - cy)
+            pos[:, 2] += strength * np.sin(133 * r) * np.exp(-5 * r)
+        pos[:, 2] += 0.0011 * np.sin(35 * x + 19 * y) * np.cos(y * 44 - 0.23)
+    elif g.get("impact"):
         pos = pos.copy()
         radius = np.hypot(pos[:, 0], pos[:, 1] - 0.045)
         pos[:, 2] += 0.0021 * np.sin(radius * 235) * np.exp(-radius * 15) - 0.003 * np.exp(
@@ -257,17 +271,29 @@ def add(n, d):
     return o
 
 
+receivers = []
 for entry in data["objects"]:
     g, m = str(entry["geo"]), str(entry["mat"])
     if (g, m) not in assets:
         raw = data["geometries"][g]
-        impact = data["materials"][m].get("special") == "pool" and len(arr(raw["p"], 3)) == 55 * 47
+        impact = data["materials"][m].get("special") == "pool"
         obj = geo(dict(raw, impact=impact))
         if impact:
             obj.polygons.foreach_set("use_smooth", np.ones(len(obj.polygons), dtype=bool))
         obj.materials.append(materials[m])
         assets[g, m] = obj
     o = add(entry["name"], assets[g, m])
+    if entry["name"] in ["Wash | Blown bottle", "Wash | Aloe gel"]:
+        shader = o.active_material.node_tree.nodes.get("Principled BSDF")
+        bottle = entry["name"].endswith("bottle")
+        shader.inputs["Transmission Weight"].default_value = 0.99 if bottle else 0.56
+        shader.inputs["Roughness"].default_value = 0.096 if bottle else 0.16
+        shader.inputs["IOR"].default_value = 1.49 if bottle else 1.35
+        o.visible_shadow = False
+    if entry.get("bake"):
+        receivers.append((o, entry))
+    if data["materials"][m].get("special") in ["pool", "stream"]:
+        o.visible_shadow = False
     if entry.get("instanceTint"):
         o.color = (*entry["instanceTint"], 1)
     o.matrix_world = (
@@ -314,6 +340,14 @@ cams = {
     "room": ((-0.33, 1.56, 3.27), (0.16, 1.01, -1.36), 45, 51),
     "window": ((-0.06, 1.666, 0.73), (0.11, 1.716, -2), 43, 14),
     "vanity": ((0.265, 1.53, 0.71), (1.91, 1.15, -0.09), 50, 8),
+    "tray": ((1.02, 1.41, -0.074), (1.948, 1.221, -0.54), 56, 3.1),
+    "radio": ((0.67, 1.124, -1.24), (0.87, 0.987, -1.755), 33, 1.1),
+    "textiles": ((-0.85, 0.84, 1.17), (-1.09, 0.256, 0.327), 37, 4.2),
+    "tub": ((-0.12, 1.24, 0.64), (-0.21, 0.636, -0.66), 37, 3.2),
+    "care": ((0.985, 1.276, 0.727), (1.846, 1.005, 0.379), 32, 2.1),
+    "duck": ((-0.152, 0.782, -0.098), (-0.355, 0.631, -0.63), 29, 0.48),
+    "pump": ((1.518, 1.095, 0.476), (2.0, 0.954, 0.325), 31, 0.55),
+    "bridge": ((-0.119, 1.112, 0.271), (0.208, 0.77, -0.63), 35, 2.95),
     "floor": ((-0.39, 1.36, 1.68), (-0.655, 0.25, -0.11), 47, 17),
 }
 
@@ -350,6 +384,21 @@ for frame_no, (name, (origin, target, _, power)) in enumerate(cams.items(), star
     flash.data.keyframe_insert(data_path="energy", frame=frame_no)
 scene.frame_set(list(cams).index(view) + 1)
 scene.camera = cameras[view]
+# Low window reflections break up on the tilted facets around the stream.
+for index in range(4):
+    spec = area(
+        "Louvre glint",
+        (-0.16, 1.04 + 0.091 * index, -1.899),
+        (-0.17, 0.58, -0.68),
+        7.6,
+        (0.73, 0.91, 1),
+        1.74,
+        0.047,
+    )
+    spec.visible_camera = False
+    spec.visible_transmission = False
+    spec.data.diffuse_factor = 0
+    spec.data.volume_factor = 0
 # A shallow pocket of humid air, limited to the garden.
 bpy.ops.mesh.primitive_cube_add(size=1, location=xyz((0, 1.83, -3.69)))
 mist = bpy.context.object
@@ -371,6 +420,64 @@ output = nt.nodes.get("Material Output")
 nt.nodes.remove(nt.nodes.get("Principled BSDF"))
 nt.links.new(vs.outputs[0], output.inputs["Volume"])
 mist.data.materials.append(vol)
+# The open water mesh supplies Fresnel reflections and refraction. Below it,
+# clear absorption volumes tint the long sight lines more than the shallow edges.
+for name, center, diameter, strength in [
+    ("Tub | mineral depth", (-0.14, 0.353, -0.66), (1.786, 0.762, 0.446), 3.6),
+    ("Basin | mineral depth", (1.799, 0.905, -0.12), (0.394, 0.452, 0.069), 11.2),
+]:
+    bpy.ops.mesh.primitive_cube_add(size=1, location=xyz(center))
+    volume = bpy.context.object
+    volume.name = name
+    volume.dimensions = (diameter[0], diameter[1], diameter[2])
+    fluid = bpy.data.materials.new(name)
+    fluid.use_nodes = True
+    tree = fluid.node_tree
+    tree.nodes.remove(tree.nodes.get("Principled BSDF"))
+    absorb = tree.nodes.new("ShaderNodeVolumeAbsorption")
+    absorb.inputs["Color"].default_value = (0.084, 0.82, 0.69, 1)
+    absorb.inputs["Density"].default_value = strength
+    tree.links.new(absorb.outputs[0], tree.nodes.get("Material Output").inputs["Volume"])
+    volume.data.materials.append(fluid)
+
+# A thin, height-attenuated volume confined to the open top of the bath.
+bpy.ops.mesh.primitive_uv_sphere_add(segments=36, ring_count=18, location=xyz((-0.14, 0.69, -0.66)))
+steam = bpy.context.object
+steam.name = "Steam | rising from bath"
+steam.scale = (0.88, 0.356, 0.365)
+vap = bpy.data.materials.new("Vapour | curl")
+vap.use_nodes = True
+nt = vap.node_tree
+nt.nodes.remove(nt.nodes.get("Principled BSDF"))
+coord = nt.nodes.new("ShaderNodeTexCoord")
+noise = nt.nodes.new("ShaderNodeTexNoise")
+noise.inputs["Scale"].default_value = 4.9
+noise.inputs["Detail"].default_value = 4
+noise.inputs["Distortion"].default_value = 1.25
+nt.links.new(coord.outputs["Generated"], noise.inputs[0])
+ramp = nt.nodes.new("ShaderNodeValToRGB")
+ramp.color_ramp.elements[0].position = 0.395
+ramp.color_ramp.elements[1].position = 0.665
+nt.links.new(noise.outputs[0], ramp.inputs[0])
+sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+nt.links.new(coord.outputs["Generated"], sep.inputs[0])
+atten = nt.nodes.new("ShaderNodeMapRange")
+atten.inputs[1].default_value = 0.39
+atten.inputs[2].default_value = 0.93
+atten.inputs[3].default_value = 0.28
+atten.inputs[4].default_value = 0
+nt.links.new(sep.outputs["Z"], atten.inputs[0])
+density = nt.nodes.new("ShaderNodeMath")
+density.operation = "MULTIPLY"
+nt.links.new(atten.outputs[0], density.inputs[0])
+nt.links.new(ramp.outputs[0], density.inputs[1])
+fog = nt.nodes.new("ShaderNodeVolumeScatter")
+fog.inputs["Color"].default_value = (0.83, 0.96, 1, 1)
+fog.inputs["Anisotropy"].default_value = 0.22
+nt.links.new(density.outputs[0], fog.inputs["Density"])
+nt.links.new(fog.outputs[0], nt.nodes.get("Material Output").inputs["Volume"])
+steam.data.materials.append(vap)
+
 # Sessile drops, some of which have merged into thin, gravity-drawn tails.
 water = bpy.data.materials.new("Rain | air / water")
 water.use_nodes = True
@@ -531,18 +638,72 @@ def optics(files):
     link(final, node("NodeGroupOutput", 1550).inputs[0])
 
 
-files = exposures(int(os.getenv("PALM_FRAMES", "1")))
-if files:
-    cy.samples = 1
-optics(files)
-if os.getenv("PALM_PACK"):
-    scene.render.filepath = "//Palm-Bath-"
-    for screen in bpy.data.screens:
-        for panel in screen.areas:
-            if panel.type == "VIEW_3D":
-                panel.spaces.active.region_3d.view_perspective = "CAMERA"
-                panel.spaces.active.overlay.show_overlays = False
-    bpy.ops.file.pack_all()
-    bpy.ops.wm.save_as_mainfile(filepath=out + ".blend", compress=True)
-scene.render.filepath = out + ".png"
-bpy.ops.render.render(write_still=True)
+def bake_room():
+    # Only bake indirect diffuse. Window, practicals and flash cast real-time shadows.
+    flash.hide_render = True
+    # Keep the dynamic mineral depth and mist out of the diffuse atlas.
+    for ob in scene.objects:
+        if "mineral depth" in ob.name or ob.name.startswith("Steam |"):
+            ob.hide_render = True
+    atlas = bpy.data.images.new("Bath indirect", 1024, 1024, float_buffer=True)
+    atlas.colorspace_settings.name = "Linear Rec.709"
+    bpy.ops.object.select_all(action="DESELECT")
+    for ob, entry in receivers:
+        g = data["geometries"][entry["geo"]]
+        uv = arr(g["lightUV"], 2)
+        mesh = ob.data
+        layers = mesh.uv_layers
+        layer = layers.new(name="Indirect")
+        layers[0].active_render = True
+        for poly in mesh.polygons:
+            # The stone top and splashback share a mesh. Collapse underside UVs.
+            skip = entry["bake"] == "counter" and (
+                abs(poly.center.y - 0.8415) > 0.0002 or poly.normal.y < 0.98
+            )
+            for loop in poly.loop_indices:
+                layer.data[loop].uv = (0, 0) if skip else uv[mesh.loops[loop].vertex_index]
+        nt = ob.active_material.node_tree
+        target = nt.nodes.get("Irradiance")
+        if not target:
+            target = nt.nodes.new("ShaderNodeTexImage")
+            target.name = "Irradiance"
+            target.image = atlas
+        nt.nodes.active = target
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+    assert len(receivers) == 8
+    scene.render.bake.use_clear = True
+    scene.render.bake.margin = 5
+    scene.render.bake.margin_type = "EXTEND"
+    bpy.ops.object.bake(type="DIFFUSE", pass_filter={"INDIRECT"}, uv_layer="Indirect")
+    # The web texture loader decodes sRGB to scene-linear before filtering.
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
+    scene.render.image_settings.color_mode = "RGB"
+    atlas.save_render(filepath=out + ".png", scene=scene)
+    print("Baked light receivers", len(receivers))
+
+
+if os.getenv("PALM_BAKE"):
+    bake_room()
+else:
+    files = exposures(int(os.getenv("PALM_FRAMES", "1")))
+    if files:
+        cy.samples = 1
+    optics(files)
+    if os.getenv("PALM_UV"):
+        import runpy
+
+        runpy.run_path(str(root / "scripts" / "palm_uv.py"))
+    if os.getenv("PALM_PACK"):
+        scene.render.filepath = "//Palm-Bath-"
+        for screen in bpy.data.screens:
+            for panel in screen.areas:
+                if panel.type == "VIEW_3D":
+                    panel.spaces.active.region_3d.view_perspective = "CAMERA"
+                    panel.spaces.active.overlay.show_overlays = False
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=out + ".blend", compress=True)
+    if not os.getenv("PALM_SAVE_ONLY"):
+        scene.render.filepath = out + ".png"
+        bpy.ops.render.render(write_still=True)

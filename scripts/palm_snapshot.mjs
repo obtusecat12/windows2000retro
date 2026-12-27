@@ -81,6 +81,7 @@ try {
         };
         geometries[g.uuid] = {
           p: buffer(a.position, 3),
+          lightUV: o.userData.bake ? buffer(a.uv1, 2) : null,
           tint: buffer(a.color, 3),
           normal: buffer(a.normal, 3),
           uv: buffer(a.uv, 2),
@@ -119,6 +120,7 @@ try {
         }
         objects.push({
           instanceTint: o.instanceColor ? Array.from(o.instanceColor.array.slice(i * 3, i * 3 + 3)) : null,
+          bake: o.userData.bake,
           name: o.name || m.name || special || 'Bath',
           geo: g.uuid,
           mat: m.uuid,

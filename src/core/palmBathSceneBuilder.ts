@@ -1,6 +1,8 @@
+import {duck,stool} from './palmObjects';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { fitWindow, fitVanity, type Fittings } from './palmFittings';
+import { bakedLight,fitWindow, fitVanity, type Fittings } from './palmFittings';
+import { floorLinens } from './palmLinens';
 import { floorMat, planter, weatherSeams } from './palmSurfaces';
 
 import clutterGlbUrl from '../assets/models/palm_bath_clutter.glb?url';
@@ -22,7 +24,7 @@ import {
 } from './palmBathMaterials';
 import {
   buildDetailedBathCaddy,
-  buildSculptedRubberDucky,
+
 } from './palmBathHeroProps';
 
 export type PalmBathInteractiveId =
@@ -37,6 +39,7 @@ export type PalmBathInteractiveId =
 export type PalmBathCameraPreset =
   | 'default'
   | 'tub-water'
+  | 'duck' | 'pump' | 'textiles' | 'radio' | 'tray'
   | 'floor'
   | 'counter'
   | 'vanity-sink'
@@ -237,9 +240,10 @@ function createOvalWaterGeometry(halfLen: number, halfWid: number, segs = 36): T
     // Map square grid smoothly onto an ellipse/superellipse with zero pinched poles
     const ex = nx * Math.sqrt(Math.max(0, 1 - 0.5 * ny * ny));
     const ey = ny * Math.sqrt(Math.max(0, 1 - 0.5 * nx * nx));
-    pos.setX(i, ex * halfLen);
-    pos.setY(i, ey * halfWid);
-    uv.setXY(i, ex * 0.5 + 0.5, ey * 0.5 + 0.5);
+    const sx=Math.sign(ex)*Math.pow(Math.abs(ex),.84), sy=Math.sign(ey)*Math.pow(Math.abs(ey),.90);
+    pos.setX(i, sx * halfLen);
+    pos.setY(i, sy * halfWid);
+    uv.setXY(i, sx * 0.5 + 0.5, sy * 0.5 + 0.5);
   }
   geo.computeVertexNormals();
   return geo;
@@ -742,7 +746,7 @@ export function buildPalmBathScene(
     envMapIntensity: 0.34,
   });
 
-  const mural=new THREE.MeshStandardMaterial({...fittings.surface('mural'),color:0xfff9ee});
+  const mural=new THREE.MeshStandardMaterial({...fittings.surface('strand'),color:0xfff9ee});
   const architecture = {
     back:mural,left:mural,right:mural,
     floor: mats.pbr('floorSlate', {
@@ -766,6 +770,7 @@ export function buildPalmBathScene(
   floorMesh.rotation.x = -Math.PI / 2;
   floorMesh.position.set(0, 0, midZ);
   floorMesh.receiveShadow = true;
+  floorMesh.userData.bake='floor';
   scene.add(floorMesh);
 
   // Physical Contact-AO Floor Grounding Decals (anchors tub, clawfeet, planter, vanity, and bath mat solidly!)
@@ -846,12 +851,13 @@ export function buildPalmBathScene(
   // Keep the horizon at the same height across the cutout and both corners.
   for(const wall of scene.children){
     if(!(wall instanceof THREE.Mesh)||wall.material!==mural)continue;
+    wall.userData.bake=wall===leftWall?'left':wall===rightWall?'right':'back';
     const geo=wall.geometry,uv=geo.attributes.uv;
     wall.updateMatrixWorld();
     for(let i=0;i<uv.count;i++){
       const p=new THREE.Vector3().fromBufferAttribute(geo.attributes.position,i).applyMatrix4(wall.matrixWorld);
       const distance=wall===rightWall ? p.z-backZ+halfW*2 : wall===leftWall ? backZ-p.z : p.x+halfW;
-      uv.setXY(i,distance/4.84+.08,(p.y-.73)/2.39);
+      uv.setXY(i,distance/2.48+.12,(p.y-.71)/1.78);
     }
   }
   // Source-Engine Dark Oiled Vertical Teak Wainscoting & Continuous Ogee Chair-Rail Moldings!
@@ -1173,11 +1179,11 @@ export function buildPalmBathScene(
   tubGroup.add(overflowGroup);
 
   // Luminous Emerald-Jade Swirling Bathwater Surface inside the horizontal clawfoot tub!
-  const tubWaterGeo = createOvalWaterGeometry(BATH_ROOM_DIMS.tubHalfLen * 0.91, BATH_ROOM_DIMS.tubHalfWid * 0.89, 44);
+  const tubWaterGeo = createOvalWaterGeometry(BATH_ROOM_DIMS.tubHalfLen * 0.951, BATH_ROOM_DIMS.tubHalfWid * 0.964, 108);
   const tubWaterMat = createEmeraldLiquidMaterial({
     swirlTex: textures.waterEmeraldSwirl,
-    pourUV: [0.16, 0.56], // right under the left brass faucet spout!
-    duckyUV: [0.40, 0.48], // where the yellow rubber ducky floats!
+    pourUV: [0.1075, 0.5467], // right under the left brass faucet spout!
+    duckyUV: [0.377, 0.461], // where the yellow rubber ducky floats!
     isSink: false,
   });
   const tubWater = new THREE.Mesh(tubWaterGeo, tubWaterMat);
@@ -1250,27 +1256,22 @@ export function buildPalmBathScene(
     tubGroup.add(showerSprayGroup);
   }
 
-  const duckyGroup = buildSculptedRubberDucky(
-    mats,
-    (loadedRoot) => {
-      ensureLightmapUvChannel(loadedRoot);
-      registerInteractive('ducky', loadedRoot);
-    },
-  );
-  duckyGroup.position.set(-0.22, BATH_ROOM_DIMS.tubWaterY - 0.012, 0.03);
+  const duckyGroup = duck(fittings);
+  duckyGroup.position.set(-0.22, BATH_ROOM_DIMS.tubWaterY - 0.005, 0.03);
   duckyGroup.rotation.y = -0.35;
-  duckyGroup.scale.setScalar(1.22);
+  duckyGroup.scale.setScalar(1.08);
   tubGroup.add(duckyGroup);
 
   // Bath caddy and candle
   const { group: caddyGroup, candleFlame, candleLight } = buildDetailedBathCaddy(
     mats,
-    textures,
+    fittings,
     brassMat,
     brushedBrassMat,
   );
   caddyGroup.position.set(0.36, 0.688, 0);
   tubGroup.add(caddyGroup);
+  floorLinens(scene,fittings,caddyGroup);
 
   // Subtle low-lying milky cool surface mist blankets resting on the emerald bathwater
   const tubSurfaceFogMats: THREE.ShaderMaterial[] = [];
@@ -1324,35 +1325,7 @@ export function buildPalmBathScene(
 
   // Blender 4.2 Grounded Lived-in Floor Clutter (askew vintage bath slippers, weathered wooden bath stool,
   // casually draped damp linen towel, hammered brass dipper bowl, volcanic pumice foot-stone & curled fallen leaves!)
-  const slipperMat = mats.pbr('rug', {
-    color: 0xc2b294,
-    repeat: [2.2, 2.2],
-    normalStrength: 1.15,
-    clearcoat: 0.0,
-    envMapIntensity: 0.26,
-
-    vertexColors: true,
-  });
-  const stoolWoodMat = mats.pbr('louver', {
-    color: 0x9b7958,
-    normalStrength: 1.12,
-    clearcoat: 0.04,
-    clearcoatRoughness: 0.56,
-    envMapIntensity: 0.32,
-
-    vertexColors: true,
-  });
-  const drapedTowelMat = mats.pbr('towel', {
-    color: 0xd6d2c5,
-    repeat: [2.4, 2.4],
-    normalStrength: 1.15,
-    clearcoat: 0.0,
-    sheen: 0.32,
-    sheenRoughness: 0.90,
-    envMapIntensity: 0.22,
-
-    vertexColors: true,
-  });
+  stool(scene,fittings);
   const pumiceMat = mats.pbr('sponge', {
     color: 0x7a766c,
     normalStrength: 1.35,
@@ -1375,14 +1348,8 @@ export function buildPalmBathScene(
         obj.castShadow = true;
         obj.receiveShadow = true;
         const n = obj.name.toLowerCase();
-        if (n.includes('slipper')) {
-          obj.material = slipperMat;
-        } else if (n.includes('stool')) {
-          obj.material = stoolWoodMat;
-        } else if (n.includes('towel')) {
-          obj.material = drapedTowelMat;
-        } else if (n.includes('brass') || n.includes('bowl')) {
-          obj.material = brassMat;
+        if (/slipper|stool|brass|bowl|towel/.test(n)) {
+          obj.visible=false;
         } else if (n.includes('pumice')) {
           obj.material = pumiceMat;
         } else {
@@ -1464,6 +1431,7 @@ export function buildPalmBathScene(
     scene.add(puddle);
   }
 
+  const relight=bakedLight(scene,fittings);
   const hemiLight = new THREE.HemisphereLight(0xfff9ef, 0xbb9983, 1.35);
   // Interior surfaces use the actual depth of the shutters for sunlight.
   scene.traverse(o=>{
@@ -1497,9 +1465,28 @@ export function buildPalmBathScene(
   const probe=new THREE.CubeCamera(.04,15,probeTarget);
   probe.position.set(1.8,1.08,-.115);
   function captureMetals(renderer:THREE.WebGLRenderer){
-    vanity.mirror.visible=false;
-    probe.update(renderer,scene);
-    vanity.mirror.visible=true;
+    const ignored: THREE.Mesh[] = [vanity.mirror];
+    scene.traverse(o => {
+      if (o instanceof THREE.Mesh && ['pool','pane'].includes(o.userData.surface)) ignored.push(o);
+    });
+    const visibility = ignored.map(o => o.visible);
+    const shadows = renderer.shadowMap.enabled;
+    try {
+      // The cube sees the dry room. Skip transmissive and recursive mirror passes
+      // as well as six redundant high-resolution shadow maps during capture.
+      ignored.forEach(o => {o.visible = false});
+      renderer.shadowMap.enabled = false;
+      probe.update(renderer,scene);
+    } finally {
+      renderer.shadowMap.enabled = shadows;
+      ignored.forEach((o,i) => {o.visible = visibility[i]});
+    }
+    for (const mesh of ignored) {
+      if (mesh.userData.surface==='pool' && mesh.material instanceof THREE.MeshPhysicalMaterial) {
+        mesh.material.envMap=probeTarget.texture;
+        mesh.material.needsUpdate=true;
+      }
+    }
     scene.traverse(o=>{
       if(!(o instanceof THREE.Mesh))return;
       const m=o.material;
@@ -1583,6 +1570,11 @@ export function buildPalmBathScene(
     default: { pos: [-.33, 1.56, 3.27], look: [.16, 1.01, -1.36], fov: 45 },
     'tub-water': { pos: [-0.25, 1.24, 0.72], look: [-0.24, 0.60, -0.66], fov: 42 },
     'vanity-sink': { pos: [.28, 1.55, .67], look: [1.89, 1.165, -.115], fov: 50 },
+    'duck': {pos:[-.152,.782,-.098],look:[-.355,.631,-.63],fov:29},
+    'pump': {pos:[1.554,1.107,.463],look:[2.00,.949,.327],fov:30},
+    'textiles': {pos:[-.85,.84,1.17],look:[-1.09,.256,.327],fov:37},
+    'radio': {pos:[.67,1.124,-1.24],look:[.87,.987,-1.755],fov:33},
+    'tray': {pos:[1.15,1.398,-.306],look:[1.95,1.199,-.635],fov:55},
     'floor': {pos:[-.39,1.36,1.72],look:[-.655,.25,-.11],fov:47},
     'counter': { pos: [1.04, 1.401, .354], look: [1.839, .986, -.185], fov: 45 },
     'caddy-ducky': { pos: [-0.04, 1.18, 0.42], look: [0.02, 0.68, -0.66], fov: 36 },
@@ -1632,9 +1624,10 @@ export function buildPalmBathScene(
 
     windowSunLight.intensity=(3.5+3.8*sunBoostCurr)*(.14+.86*shutterOpenCurr);
     windowSunLight.color.set(0xd4e8ff).lerp(new THREE.Color(0xffebc5),sunBoostCurr);
-    hemiLight.intensity=.69+.90*shutterOpenCurr+.16*sunBoostCurr;
+    relight(shutterOpenCurr,sunBoostCurr,sconceActive);
+    hemiLight.intensity=.58+.78*shutterOpenCurr+.14*sunBoostCurr;
     // Meter for the slats after the exterior light is blocked.
-    flash.intensity = metering === 'window-rainforest'
+    flash.intensity = metering==='duck'||metering==='pump'?.24:metering==='radio'?.23:metering==='tray'?.48:metering === 'window-rainforest'
       ? 1.82 + 14.5 * (1 - shutterOpenCurr)
       : camera.position.x > .35 ? 2.20 : camera.position.z > 3 ? 10.6 + 1.1 * shutterOpenCurr : 1.82;
 
@@ -1676,12 +1669,12 @@ export function buildPalmBathScene(
     // 5. Low-lying surface mist blankets + delicate silky rising steam wisps + louver light shafts!
     for (const fm of tubSurfaceFogMats) {
       fm.uniforms.uTime.value = elapsed;
-      fm.uniforms.uDensity.value = 0.035 + 0.038 * tubFlowCurr;
+      fm.uniforms.uDensity.value = 0.17 + 0.18 * tubFlowCurr;
       fm.uniforms.uSunBoost.value = sunBoostCurr;
     }
     for (const sm of tubSteamMats) {
       sm.uniforms.uTime.value = elapsed;
-      sm.uniforms.uDensityBoost.value = 0.018 + 0.037 * tubFlowCurr;
+      sm.uniforms.uDensityBoost.value = 0.28 + 0.40 * tubFlowCurr;
       sm.uniforms.uSunBoost.value = sunBoostCurr;
       sm.uniforms.uShutterOpen.value = shutterOpenCurr;
     }
@@ -1708,7 +1701,7 @@ export function buildPalmBathScene(
     // 7. Gentle yellow ducky bobbing + joyful click bounce & Monstera humid breeze sway!
     const bounceY = Math.sin(state.duckyPulse * Math.PI * 3.0) * 0.034 * state.duckyPulse;
     duckyGroup.position.y =
-      BATH_ROOM_DIMS.tubWaterY - 0.012 + Math.sin(elapsed * 2.1) * 0.008 + bounceY;
+      BATH_ROOM_DIMS.tubWaterY - 0.005 + Math.sin(elapsed * 2.1) * 0.003 + bounceY;
     duckyGroup.rotation.z =
       Math.sin(elapsed * 1.7) * 0.07 + Math.sin(state.duckyPulse * Math.PI * 4.0) * 0.24 * state.duckyPulse;
     duckyGroup.rotation.y = -0.35 + Math.sin(elapsed * 0.52) * 0.18 + state.duckyPulse * 0.55;
