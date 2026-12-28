@@ -40,6 +40,7 @@ export type PalmBathCameraPreset =
   | 'default'
   | 'tub-water'
   | 'duck' | 'pump' | 'textiles' | 'radio' | 'tray'
+  | 'residue' | 'mirror_edge' | 'handle'
   | 'floor'
   | 'counter'
   | 'vanity-sink'
@@ -1575,6 +1576,9 @@ export function buildPalmBathScene(
     'textiles': {pos:[-.85,.84,1.17],look:[-1.09,.256,.327],fov:37},
     'radio': {pos:[.67,1.124,-1.24],look:[.87,.987,-1.755],fov:33},
     'tray': {pos:[1.15,1.398,-.306],look:[1.95,1.199,-.635],fov:55},
+    'residue': {pos:[1.69,1.106,.425],look:[1.947,.874,.291],fov:35},
+    'mirror_edge': {pos:[1.223,1.39,.412],look:[2.112,1.319,.077],fov:32},
+    'handle': {pos:[.002,.924,-.035],look:[.203,.725,-.279],fov:30},
     'floor': {pos:[-.39,1.36,1.72],look:[-.655,.25,-.11],fov:47},
     'counter': { pos: [1.04, 1.401, .354], look: [1.839, .986, -.185], fov: 45 },
     'caddy-ducky': { pos: [-0.04, 1.18, 0.42], look: [0.02, 0.68, -0.66], fov: 36 },
@@ -1627,7 +1631,7 @@ export function buildPalmBathScene(
     relight(shutterOpenCurr,sunBoostCurr,sconceActive);
     hemiLight.intensity=.58+.78*shutterOpenCurr+.14*sunBoostCurr;
     // Meter for the slats after the exterior light is blocked.
-    flash.intensity = metering==='duck'||metering==='pump'?.24:metering==='radio'?.23:metering==='tray'?.48:metering === 'window-rainforest'
+    flash.intensity = metering==='residue'?.1:metering==='handle'?.145:metering==='mirror_edge'?.82:metering==='duck'||metering==='pump'?.24:metering==='radio'?.23:metering==='tray'?.48:metering === 'window-rainforest'
       ? 1.82 + 14.5 * (1 - shutterOpenCurr)
       : camera.position.x > .35 ? 2.20 : camera.position.z > 3 ? 10.6 + 1.1 * shutterOpenCurr : 1.82;
 

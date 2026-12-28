@@ -1,3 +1,4 @@
+import { woodWear } from './palmWear';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -26,11 +27,20 @@ function plank(x: number, y: number, z: number, b: number, phase: number) {
   const g = new RoundedBoxGeometry(x, y, z, 3, b);
   const { position: p, normal, uv } = g.attributes;
   const long = x > z;
+  const tone = [];
+  // The softened arrises expose a paler band of wood, interrupted at the ends.
+  const edge = (v: number, full: number) => Math.max(0, (abs(v) - full * 0.5 + b) / b);
+
   for (let i = 0; i < p.count; i++) {
     const a = long ? p.getX(i) : p.getZ(i),
       c = long ? p.getZ(i) : p.getX(i);
+    const worn = Math.max(0, Math.min(1, edge(p.getX(i), x) + edge(p.getZ(i), z) + edge(p.getY(i), y) - 0.99));
+    const grain = sin(a * 133 + c * 349 + phase * 13) * sin(347 * a + phase * 47);
+    const scuff = worn * (0.51 + 0.42 * grain + 0.12 * sin(a * 518));
+    tone.push(0.92 + scuff * 0.68, 0.89 + scuff * 1.02, 0.86 + scuff * 1.35);
     uv.setXY(i, 0.46 + a / (long ? 0.43 : 0.63), phase + (abs(normal.getY(i)) > 0.48 ? c : p.getY(i)) / 0.34);
   }
+  g.setAttribute('color', new T.Float32BufferAttribute(tone, 3));
   return g;
 }
 export function duck(f: Fittings) {
@@ -208,12 +218,32 @@ export function pump(parent: T.Group, f: Fittings) {
   part(g, 'Pump arm', spout, pale);
   part(g, 'Nozzle', new T.CylinderGeometry(0.004, 0.003, 0.009, 18), pale, -0.041, 0.168, 0.039);
   part(g, 'Opening', new T.CircleGeometry(0.0019, 16).rotateX(PI / 2), plastic(0x345b55), -0.041, 0.1634, 0.039);
-  const paper = patch(64, 14, (u, v) => {
+  const paper = patch(72, 32, (u, v) => {
     const a = (u - 0.5) * 2.56,
-      r = 0.04345 + 0.00018 * cos(u * 58 + v * 3);
-    return [sin(a) * r, 0.024 + 0.076 * v + 0.00065 * (u - 0.5), 0.81 * cos(a) * r];
+      fold = Math.max(0, 1 - (1 - u) * 8 - v * 7),
+      r = 0.04345 + 0.00018 * cos(u * 58 + v * 3) + 0.003 * fold * fold;
+    return [
+      sin(a) * r,
+      0.024 + 0.076 * v + 0.00065 * (u - 0.5) + 0.0022 * fold ** 2 + 0.00029 * cos(u * 88) * Math.exp(-14 * v),
+      0.81 * cos(a) * r,
+    ];
   });
-  part(g, 'Isla Verde label', paper, new T.MeshStandardMaterial({ ...f.surface('lagoon'), side: T.DoubleSide }));
+  const yellowing = [];
+  const st = paper.attributes.uv;
+  for (let i = 0; i < st.count; i++) {
+    const u = st.getX(i),
+      v = st.getY(i);
+    const stain =
+      Math.exp(-v * (22 + 11 * sin(33 * u))) * (0.78 + 0.19 * sin(79 * u)) + 0.34 * Math.exp(-34 * (1 - v));
+    yellowing.push(1 - 0.29 * stain, 0.98 - 0.45 * stain, 0.95 - 0.58 * stain);
+  }
+  paper.setAttribute('color', new T.Float32BufferAttribute(yellowing, 3));
+  part(
+    g,
+    'Isla Verde label',
+    paper,
+    new T.MeshStandardMaterial({ vertexColors: true, ...f.surface('lagoon'), side: T.DoubleSide }),
+  );
   const bubbles = Array.from({ length: 34 }, (_, i) =>
     new T.SphereGeometry(0.00068 + 0.00052 * sin(i * 7), 7, 4).translate(
       0.037 * cos(11 * i),
@@ -227,10 +257,16 @@ export function pump(parent: T.Group, f: Fittings) {
 export function stool(scene: T.Scene, f: Fittings) {
   const g = new T.Group();
   g.name = 'Stool';
+  woodWear(g, f, false);
   g.rotation.y = 0.38;
   g.position.set(-1.1, 0, 0.34);
   scene.add(g);
-  const timber = new T.MeshPhysicalMaterial({ ...f.surface('stool'), clearcoat: 0.32, clearcoatRoughness: 0.36 });
+  const timber = new T.MeshPhysicalMaterial({
+    vertexColors: true,
+    ...f.surface('stool'),
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.36,
+  });
   const brass = new T.MeshPhysicalMaterial({ ...f.surface('bowl'), metalness: 0.66, clearcoat: 0.23 });
   const pins = plastic(0x492414, 0.66);
   for (let i = -1; i <= 1; i++) {
@@ -275,6 +311,13 @@ export function stool(scene: T.Scene, f: Fittings) {
         p.setXYZ(i, p.getX(i) + 0.011 * t * a, p.getY(i), p.getZ(i) + 0.009 * s * a);
         uv.setXY(i, p.getY(i) / 0.28, uv.getX(i) * 0.35 + 0.2);
       }
+      // Moisture darkens the feet, with a slightly crooked tide line.
+      const tone = [];
+      for (let j = 0; j < p.count; j++) {
+        const w = Math.exp(-Math.max(0, p.getY(j) - 0.008 - 0.002 * sin(16 * uv.getY(j) + s * 3 + t)) / 0.013);
+        tone.push(1 - w * 0.49, 1 - w * 0.58, 1 - w * 0.55);
+      }
+      leg.setAttribute('color', new T.Float32BufferAttribute(tone, 3));
       leg.computeVertexNormals();
       part(g, 'Turned leg', leg, timber, t * 0.143, 0, s * 0.082);
     }
@@ -320,8 +363,10 @@ export function stool(scene: T.Scene, f: Fittings) {
 
 export function bridge(g: T.Group, f: Fittings) {
   g.name = 'Caddy';
+  woodWear(g, f, true);
   const wood = new T.MeshPhysicalMaterial({
     ...f.surface('cedar'),
+    vertexColors: true,
     clearcoat: 0.27,
     clearcoatRoughness: 0.26,
     color: 0xe0c3a4,
@@ -332,9 +377,33 @@ export function bridge(g: T.Group, f: Fittings) {
     const x = i * 0.057;
     part(g, 'Drain slat', plank(0.051, 0.02, 0.91, 0.004, 0.11 + (i + 2) * 0.194), wood, x, 0.01, 0);
     for (const s of [-1, 1]) {
-      part(g, 'Countersunk screw', new T.CylinderGeometry(0.0038, 0.003, 0.002, 18), brass, x, 0.0201, s * 0.346);
-      part(g, 'Slot', new T.BoxGeometry(0.0055, 0.0005, 0.0009), line, x, 0.0212, s * 0.346).rotation.y =
-        i * 2 + s;
+      part(
+        g,
+        'Countersunk screw',
+        lathe(
+          [
+            [0.003, -0.001],
+            [0.00388, 0.00055],
+            [0.00377, 0.00089],
+            [0.00343, 0.001],
+            [0.00015, 0.001],
+          ],
+          24,
+        ),
+        brass,
+        x,
+        0.0201,
+        s * 0.346,
+      );
+      part(
+        g,
+        'Slot',
+        new RoundedBoxGeometry(0.0055, 0.0005, 0.0009, 1, 0.0002),
+        line,
+        x,
+        0.0212,
+        s * 0.346,
+      ).rotation.y = i * 2 + s;
     }
   }
   for (const s of [-1, 1]) {
@@ -346,12 +415,15 @@ export function bridge(g: T.Group, f: Fittings) {
         [-0.073, 0.025],
         [-0.07, 0.064],
         [-0.058, 0.074],
+        [-0.037, 0.079],
+        [0, 0.08],
+        [0.037, 0.079],
         [0.058, 0.074],
         [0.07, 0.064],
         [0.073, 0.025],
       ].map(([x, y]) => new T.Vector3(x, y, s * 0.417)),
     );
-    part(g, 'Handle', new T.TubeGeometry(handle, 36, 0.0045, 10), brass);
+    part(g, 'Handle', new T.TubeGeometry(handle, 52, 0.0045, 18), brass);
     for (const t of [-1, 1])
       part(
         g,
@@ -370,15 +442,53 @@ export function bridge(g: T.Group, f: Fittings) {
         0.02,
         0.417 * s,
       );
-    for (let j = 0; j < 9; j++)
+    for (const side of [-1, 1]) {
+      const x = side * 0.073;
       part(
         g,
-        'Cane wrap',
-        new T.TorusGeometry(0.005, 0.001, 6, 14).rotateY(PI / 2),
-        line,
-        (j - 4) * 0.0021,
-        0.077,
+        'Collar',
+        lathe(
+          [
+            [0.0098, 0],
+            [0.0106, 0.00035],
+            [0.0106, 0.0013],
+            [0.0101, 0.0018],
+            [0.0074, 0.0021],
+          ],
+          32,
+        ),
+        brass,
+        x,
+        0.0201,
         s * 0.417,
       );
+      part(g, 'Gasket', new T.TorusGeometry(0.01055, 0.00061, 8, 32).rotateX(PI / 2), line, x, 0.02037, s * 0.417);
+    }
+    // Wind one continuous length around the actual centreline, tight at both ends.
+    const grip = new T.MeshStandardMaterial({ ...f.surface('stool'), color: 0xc8a78a, roughness: 0.8 });
+    const winding = cord(
+      (u) => {
+        const center = handle.getPoint(0.41 + u * 0.18);
+        const a = tau * 19 * u;
+        return [center.x, center.y + 0.00516 * cos(a), center.z + 0.00516 * sin(a)];
+      },
+      0.00117,
+      282,
+    );
+    const windingUV = winding.attributes.uv;
+    for (let i = 0; i < windingUV.count; i++) windingUV.setXY(i, 3 * windingUV.getX(i), 0.07 * windingUV.getY(i));
+    part(g, 'Reed winding', winding, grip);
+    for (const u of [0.403, 0.597]) {
+      const p = handle.getPoint(u);
+      part(
+        g,
+        'Grip bead',
+        new T.TorusGeometry(0.00535, 0.00115, 9, 28).rotateY(Math.PI / 2),
+        brass,
+        p.x,
+        p.y,
+        p.z,
+      );
+    }
   }
 }

@@ -9,7 +9,7 @@ async function write(name, w, h, parts) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * 8}" height="${h * 8}" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`;
   const page = await browser.newPage({ viewport: { width: w * 8, height: h * 8 } });
   await page.setContent('<style>body{margin:0}</style>' + svg);
-  await page.screenshot({ path: 'public/palm/' + name + '.png' });
+  await page.screenshot({ omitBackground: true, path: 'public/palm/' + name + '.png' });
   await page.close();
 }
 dial.push('<rect width="95" height="36" fill="#213c42"/>');
@@ -40,4 +40,9 @@ for (let j = 0; j < 43; j++)
     if (Math.hypot(x - 56, y - 56) < 53) holes.push(`<circle cx="${x}" cy="${y}" r=".91" fill="#313737"/>`);
   }
 await write('grille', 112, 112, holes);
+dial.length = 0;
+label(9, 7, 6, 'VOLUME', '#314844');
+label(61, 7, 6, 'TUNING', '#314844');
+dial.push('<path d="M0 4h6m31 0h20m31 0h9" fill="none" stroke="#47625b" stroke-width=".55"/>');
+await write('dial-legend', 97, 9, dial);
 await browser.close();

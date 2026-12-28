@@ -105,6 +105,7 @@ try {
           metal: texture(m.metalnessMap),
           ao: texture(m.aoMap),
           alpha: m.alphaTest,
+          coverage: special === "transfer" ? m.opacity : undefined,
           roughness: m.roughness,
           metallic: m.metalness,
           strength: m.normalScale?.x,

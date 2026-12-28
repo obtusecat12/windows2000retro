@@ -1,3 +1,4 @@
+import { stoneWear, sillWear } from './palmWear';
 import { pump } from './palmObjects';
 import { tray, toiletries } from './palmLinens';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -30,10 +31,19 @@ export async function loadFittings() {
     'oil',
     'lagoon',
     'salt',
+    'spray',
+    'tide',
+    'cuts',
+    'silt',
   ];
   const [asset] = await Promise.all([
     new GLTFLoader().loadAsync('/palm/vanity.glb'),
-    ...['grille', 'tuner', 'bounce'].map(async (key) => {
+    loader.loadAsync('/palm/aloha.webp').then((tex) => {
+      tex.colorSpace = T.SRGBColorSpace;
+      tex.anisotropy = 4;
+      maps.set('aloha', tex);
+    }),
+    ...['grille', 'dial-legend', 'tuner', 'bounce'].map(async (key) => {
       const tex = await loader.loadAsync('/palm/' + key + '.png');
       tex.colorSpace = T.SRGBColorSpace;
       tex.anisotropy = 4;
@@ -56,6 +66,10 @@ export async function loadFittings() {
           'oil',
           'lagoon',
           'salt',
+          'spray',
+          'tide',
+          'cuts',
+          'silt',
         ].includes(key);
         tex.anisotropy = 4;
         tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping;
@@ -155,6 +169,7 @@ export function fitVanity(scene: T.Scene, fittings: Fittings, t: PalmBathTexture
   vanity.position.set(2.22, 0, -0.12);
   scene.add(vanity);
   pump(vanity, fittings);
+  stoneWear(vanity, fittings);
   const streamMat = createWaterStreamMaterial(t.waterEmeraldSwirl);
   const stream = new T.Mesh(new T.CylinderGeometry(0.0048, 0.0036, 0.205, 12), streamMat);
   stream.position.set(0, 0.977, 0.376);
@@ -441,6 +456,7 @@ function addSillRadio(scene: T.Scene, metal: T.Material, f: Fittings) {
   radio.position.set(0.871, 0.891, -1.758);
   radio.rotation.y = -0.21;
   scene.add(radio);
+  sillWear(scene, radio, f);
   const cream = new T.MeshStandardMaterial({ color: 0xe8debe, roughness: 0.45 });
   const trim = new T.MeshStandardMaterial({ color: 0x394841, roughness: 0.37 });
   const add = (geo: T.BufferGeometry, mat: T.Material, x: number, y: number, z: number) => {
@@ -457,7 +473,47 @@ function addSillRadio(scene: T.Scene, metal: T.Material, f: Fittings) {
   const print = (key: string, w: number, h: number, x: number, y: number, z: number) => {
     add(new T.PlaneGeometry(w, h), new T.MeshStandardMaterial({ map: f.plate(key), roughness: 0.44 }), x, y, z);
   };
-  print('grille', 0.112, 0.112, -0.056, 0.078, 0.0468);
+  const legend = add(
+    new T.PlaneGeometry(0.097, 0.009),
+    new T.MeshStandardMaterial({ map: f.plate('dial-legend'), alphaTest: 0.28, roughness: 0.7 }),
+    0.059,
+    0.0243,
+    0.04672,
+  );
+  legend.name = 'Radio / pad print';
+  // Let the stamped rim catch a narrow line of light at oblique angles.
+  const knob = (radius: number, h: number, b: number) =>
+    new T.LatheGeometry(
+      [
+        [0, -h / 2],
+        [radius - b, -h / 2],
+        [radius - b * 0.28, -h / 2 + b * 0.28],
+        [radius, -h / 2 + b],
+        [radius, h / 2 - b],
+        [radius - b * 0.28, h / 2 - b * 0.28],
+        [radius - b, h / 2],
+        [0, h / 2],
+      ].map(([r, y]) => new T.Vector2(r, y)),
+      48,
+    );
+  for (const [x, y] of [
+    [0.114, 0.038],
+    [-0.109, 0.03],
+    [-0.109, 0.129],
+    [0.114, 0.13],
+  ]) {
+    add(knob(0.0028, 0.0014, 0.00043), metal, x, y, 0.0467).rotation.x = PI / 2;
+    for (const turn of [0, PI / 2])
+      add(new RoundedBoxGeometry(0.0036, 0.00072, 0.0003, 1, 0.00013), trim, x, y, 0.04741).rotation.z =
+        x * 16 + y * 5 + turn;
+  }
+  add(
+    new T.CircleGeometry(0.056, 80),
+    new T.MeshStandardMaterial({ map: f.plate('grille'), roughness: 0.52 }),
+    -0.056,
+    0.078,
+    0.0468,
+  );
   add(new T.TorusGeometry(0.056, 0.003, 8, 68), rim, -0.056, 0.078, 0.047);
   add(new T.TorusGeometry(0.059, 0.0009, 6, 64), metal, -0.056, 0.078, 0.048);
   add(new RoundedBoxGeometry(0.102, 0.043, 0.009, 2, 0.004), trim, 0.061, 0.105, 0.046);
@@ -470,10 +526,12 @@ function addSillRadio(scene: T.Scene, metal: T.Material, f: Fittings) {
     0.0513,
   );
   for (const x of [0.035, 0.086]) {
-    add(new T.CylinderGeometry(0.02, 0.02, 0.006, 48), trim, x, 0.05, 0.048).rotation.x = PI / 2;
-    add(new T.CylinderGeometry(0.016, 0.017, 0.017, 48), rim, x, 0.05, 0.058).rotation.x = PI / 2;
-    add(new T.CylinderGeometry(0.013, 0.013, 0.002, 36), cream, x, 0.05, 0.067).rotation.x = PI / 2;
-    const ridges = new T.InstancedMesh(new T.BoxGeometry(0.0013, 0.0016, 0.014), trim, 32);
+    add(new T.CircleGeometry(0.0124, 48), cream, x, 0.05, 0.06808);
+    add(new T.TorusGeometry(0.0146, 0.00055, 8, 52), metal, x, 0.05, 0.06662);
+    add(knob(0.02, 0.006, 0.0011), trim, x, 0.05, 0.048).rotation.x = PI / 2;
+    add(knob(0.0166, 0.017, 0.0014), rim, x, 0.05, 0.058).rotation.x = PI / 2;
+    add(knob(0.013, 0.002, 0.00064), cream, x, 0.05, 0.067).rotation.x = PI / 2;
+    const ridges = new T.InstancedMesh(new RoundedBoxGeometry(0.0013, 0.0016, 0.014, 1, 0.00035), trim, 32);
     for (let i = 0; i < 32; i++) {
       const a = (i * PI) / 16;
       ridges.setMatrixAt(
@@ -504,7 +562,7 @@ function addSillRadio(scene: T.Scene, metal: T.Material, f: Fittings) {
     new T.Vector3(0.084, 0.188, 0),
     new T.Vector3(0.095, 0.139, 0),
   ]);
-  add(new T.TubeGeometry(handle, 32, 0.007, 8, false), trim, 0, 0, 0);
+  add(new T.TubeGeometry(handle, 52, 0.007, 16, false), trim, 0, 0, 0);
   const aerial = add(new T.CylinderGeometry(0.0014, 0.0026, 0.27, 8), metal, 0.127, 0.264, -0.029);
   aerial.rotation.z = -0.21;
 }

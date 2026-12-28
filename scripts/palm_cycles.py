@@ -1,6 +1,6 @@
 """Blender 5.3.1. Run from the project root after palm_snapshot.mjs.
 blender -b -P scripts/palm_cycles.py -- /tmp/palm.json /tmp/bath room 960 24
-Modes: room, window, vanity, tray, radio, textiles, tub, care, floor. Use PALM_PACK=1 to save a portable .blend.
+See cams for the fifteen viewpoints. Use PALM_PACK=1 to save a portable .blend.
 """
 
 import base64
@@ -126,8 +126,8 @@ def make(d):
         link(color, mul.inputs[1])
         link(a.outputs[0], mul.inputs[2])
         color = mul.outputs[0]
-        if d.get("alpha") or key == "dirt":
-            feed("Alpha", mathnode("MULTIPLY", a.outputs[1], 0.55 if key == "dirt" else 1))
+        if d.get("alpha") or key in ["dirt", "transfer"]:
+            feed("Alpha", mathnode("MULTIPLY", a.outputs[1], 0.55 if key == "dirt" else d.get("coverage", 1)))
     if key == "garden":
         n = node("Emission", -60, 320)
         link(color, n.inputs[0])
@@ -202,6 +202,11 @@ def make(d):
         link(0.35, bump.inputs["Strength"])
         link(0.004, bump.inputs["Distance"])
         feed("Normal", bump.outputs[0])
+    if key == "bead":
+        feed("Transmission Weight", 0.97)
+        feed("IOR", 1.333)
+        feed("Roughness", 0.047)
+        feed("Coat Weight", 0.21)
     if key == "wet":
         feed("Alpha", 0.115)
         feed("Roughness", 0.08)
@@ -292,7 +297,7 @@ for entry in data["objects"]:
         o.visible_shadow = False
     if entry.get("bake"):
         receivers.append((o, entry))
-    if data["materials"][m].get("special") in ["pool", "stream"]:
+    if data["materials"][m].get("special") in ["pool", "stream", "bead", "transfer"]:
         o.visible_shadow = False
     if entry.get("instanceTint"):
         o.color = (*entry["instanceTint"], 1)
@@ -349,6 +354,9 @@ cams = {
     "pump": ((1.518, 1.095, 0.476), (2.0, 0.954, 0.325), 31, 0.55),
     "bridge": ((-0.119, 1.112, 0.271), (0.208, 0.77, -0.63), 35, 2.95),
     "floor": ((-0.39, 1.36, 1.68), (-0.655, 0.25, -0.11), 47, 17),
+    "residue": ((1.69, 1.106, 0.425), (1.947, 0.874, 0.291), 35, 0.335),
+    "mirror_edge": ((1.223, 1.39, 0.412), (2.112, 1.319, 0.077), 32, 3.2),
+    "handle": ((0.002, 0.924, -0.035), (0.203, 0.725, -0.279), 30, 0.40),
 }
 
 
@@ -372,7 +380,7 @@ p, to, _, power = cams[view]
 flash = area(
     "Compact fill flash", (p[0] - 0.05, p[1] + 0.075, p[2]), to, power, (1, 0.971, 0.93), 0.056
 )
-# Four stills on consecutive frames, each with its own on-axis flash.
+# Each frame is a separate view with its own on-axis flash.
 scene.frame_end = len(cams)
 for frame_no, (name, (origin, target, _, power)) in enumerate(cams.items(), start=1):
     marker = scene.timeline_markers.new(name, frame=frame_no)

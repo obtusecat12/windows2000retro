@@ -68,3 +68,21 @@ const shader = {
 liquid.material.onBeforeCompile(shader);
 for (const src of [shader.vertexShader, shader.fragmentShader]) assert(src.includes('\n#define STANDARD'));
 assert(shader.fragmentShader.includes('heightAt(pond'));
+
+// Transparent surface transfers need all three maps, no phantom shadows, and
+// valid point tints for both WebGL and the offline snapshot.
+const overlays = f.vanity.children.filter(o => o.userData.surface === 'transfer');
+assert(overlays.length >= 4);
+for (const overlay of overlays) {
+  assert(overlay instanceof T.Mesh);
+  const mat = overlay.material;
+  assert(mat.map && mat.roughnessMap && mat.normalMap);
+  assert(mat.transparent && mat.opacity < 1 && !mat.depthWrite && !overlay.castShadow);
+  const a = overlay.geometry.attributes;
+  assert.equal(a.color.count, a.position.count);
+  for (const key of ['color','uv','normal','position']) assert(a[key].array.every(Number.isFinite));
+}
+const sticker = f.vanity.getObjectByName('Transfer / Aloha');
+assert(sticker instanceof T.Mesh && sticker.material.alphaTest > 0);
+assert(sticker.position.z > .082 && sticker.position.x + .047 < .773/2);
+assert(!vanity.tap.children.some(o=>o.userData.surface==='transfer'));

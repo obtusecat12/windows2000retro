@@ -826,7 +826,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
             视图(<u>V</u>)
           </button>
           {openMenu === 'view' && (
-            <div className="absolute left-0 top-full w-[210px] win2k-raised bg-[#D4D0C8] py-0.5 z-50">
+            <div className="absolute left-0 top-full w-[210px] max-h-[min(70vh,460px)] overflow-y-auto win2k-raised bg-[#D4D0C8] py-0.5 z-50">
               <button
                 type="button"
                 className="w-full text-left px-2 py-1 hover:bg-[#0A246A] hover:text-white flex items-center gap-1.5"
@@ -854,7 +854,7 @@ export const PalmBathApp: React.FC<PalmBathAppProps> = ({
                 <span>原始画面 (关闭镜头效果)</span>
               </button>
               <hr />
-              {([['default','浴室全景'],['vanity-sink','铜盆洗手台'],['counter','台面特写'],['window-rainforest','百叶窗'],['tub-water','浴缸'],['floor','浴毯与花盆'],['tray','花束与折巾'],['textiles','矮凳与手巾'],['radio','窗台收音机'],['duck','小黄鸭'],['pump','洗手液'],['caddy-ducky','浴缸托盘']] as const).map(([key,label])=>(
+              {([['default','浴室全景'],['vanity-sink','铜盆洗手台'],['counter','台面特写'],['window-rainforest','百叶窗'],['tub-water','浴缸'],['floor','浴毯与花盆'],['tray','花束与折巾'],['textiles','矮凳与手巾'],['radio','窗台收音机'],['duck','小黄鸭'],['pump','洗手液'],['caddy-ducky','浴缸托盘'],['residue','石台与水痕'],['mirror_edge','镜角贴花'],['handle','托盘提手']] as const).map(([key,label])=>(
                 <button key={key} type="button" className="w-full text-left pl-7 py-1 hover:bg-[#0A246A] hover:text-white"
                   onClick={()=>{controllerRef.current?.setCameraPreset(key);setOpenMenu(null)}}>{label}</button>
               ))}
